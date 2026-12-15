@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>纽扣群岛 · 频道工作室</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><span class="logo">纽</span>频道工作室 <small>Channel Studio</small></div>
+  <div class="sp"></div>
+  <span class="env"><i class="dot"></i> DEVELOPMENT · 可写</span>
+  <span class="env read"><i class="dot"></i> PRODUCTION · 只读镜像</span>
+  <span class="who" id="who">–</span>
+  <button class="btn sm" onclick="logout()">退出</button>
+</div>
+
+<div class="app">
+  <aside class="side">
+    <div class="grp">工作区</div>
+    <div class="navi on" data-go="1"><span class="ic">▦</span>工作台 / 模板<span class="cnt" id="cntTpl">0</span></div>
+    <div class="navi" data-go="2"><span class="ic">✎</span>模板编辑器</div>
+    <div class="navi" data-go="3"><span class="ic">◇</span>校验与写入预览</div>
+    <div class="grp" style="margin-top:18px">发布与治理</div>
+    <div class="navi" data-go="4"><span class="ic">⇧</span>发布中心</div>
+    <div class="navi" data-go="5"><span class="ic">◉</span>一致性看板 / 日志</div>
+    <div class="foot"><b id="containerName">iCloud.…</b><br>私钥仅存服务端 · 创作者不接触<br>App 工程零改动 · 状态层 GitHub</div>
+  </aside>
+
+  <main>
+    <!-- 1 工作台 -->
+    <section class="screen on" id="s1">
+      <div class="ph"><div><h1>工作台</h1><p>单份 JSON 模板 · Development 唯一真源 · Production 只读镜像</p></div>
+        <div class="sp"></div>
+        <button class="btn" onclick="importJSON()">导入 JSON</button>
+        <button class="btn" onclick="exportJSON()">导出 JSON</button>
+        <button class="btn pri" onclick="newTemplate()">+ 新建模板</button></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="card"><table id="tplTable"></table></div>
+      <div class="callout"><b>规则：</b>所有编辑只作用于 Development；Production 没有任何字段级编辑入口。草稿以 <code>CD_isDeleted=1</code> 写入，App 列表不可见；定稿后改为 0，再经发布中心二次确认复制到 Production。</div>
+    </section>
+
+    <!-- 2 编辑器 -->
+    <section class="screen" id="s2">
+      <div class="ph"><div><h1>模板编辑器 <span class="pill p-amber" id="edStatus">未加载</span></h1>
+        <p id="edSub">从工作台选择模板，或新建</p></div><div class="sp"></div>
+        <button class="btn" onclick="saveTemplate('draft')">保存草稿</button>
+        <button class="btn" onclick="saveTemplate('testing')">保存并定稿</button>
+        <button class="btn pri" onclick="doPreview()">校验并预览 →</button></div>
+      <div class="edgrid"><div>
+        <div class="card pad" style="margin-bottom:16px">
+          <div class="sechd"><h3>① 故事 / 频道信息</h3><span class="pill p-blue">CD_Story × 1</span><div class="sp"></div><span class="pill p-gray">recordName 自动生成</span></div>
+          <div class="form reqmark">
+            <div class="f"><label>模板 id（slug）<span class="req">*</span></label><input id="f_id" type="text" placeholder="midnight_bakery"><span class="hint">生成 <code>story_&lt;id&gt;</code> · 不可重复</span></div>
+            <div class="f"><label>标题 CD_title<span class="req">*</span></label><input id="f_title" type="text"></div>
+            <div class="f full"><label>介绍 CD_intro<span class="req">*</span></label><textarea id="f_intro"></textarea></div>
+            <div class="f"><label>封面 URL CD_poster<span class="req">*</span></label><input id="f_poster" type="url" placeholder="https://…"></div>
+            <div class="f"><label>模型版本 CD_modelVersion（可选）</label><input id="f_model" type="text" placeholder="留空走全局配置"></div>
+            <div class="f full"><label>标签 CD_tagsString<span class="req">*</span> <span class="hint">至少 1 个，自动用「;」拼接</span></label>
+              <div class="chips" id="tagchips"><input type="text" id="taginput" placeholder="输入后回车添加…"></div></div>
+            <div class="f"><label>回复策略 CD_replyStrategy</label><select id="f_strategy"><option>defaultChain</option><option>roundRobin</option><option>randomOne</option><option>chengyuChain</option><option>translator</option></select></div>
+            <div class="f"><label>排序号 CD_number</label><input id="f_number" type="text" placeholder="留空自动 = max+1"></div>
+          </div>
+        </div>
+
+        <div class="card pad" style="margin-bottom:16px">
+          <div class="sechd"><h3>② 角色</h3><span class="pill p-blue">CD_StoryCharacter × N</span><div class="sp"></div>
+            <button class="btn sm" onclick="addCharacter()">+ 添加角色</button></div>
+          <div id="charList"></div>
+          <div class="callout" style="margin-bottom:0">恰好 1 个角色需勾选「我」（<code>CD_isUser=1</code>），否则 App 无法发言。<code>CD_storyId</code> 由服务端自动关联。</div>
+        </div>
+
+        <div class="card pad" style="margin-bottom:16px">
+          <div class="sechd"><h3>③ 剧本（可选整表）</h3><div class="sp"></div><span class="pill p-gray" id="pbTag">未启用</span></div>
+          <div class="switchbox" style="margin-bottom:14px"><div class="switch" id="pbsw" onclick="togglePB()"><i></i></div>
+            <div><div class="t">本频道启用 Playbook</div><div class="d">关闭后不创建任何 CD_Playbook 记录（纯闲聊频道）；启用后每章 4 个字段全部必填</div></div></div>
+          <div id="pbHint" class="callout"><b>启用后必填：</b><code>CD_stage</code> / <code>CD_storyline</code> / <code>CD_storylinePrompt</code> / <code>CD_keywordsString</code>。<code>CD_characterId</code> 自动关联。</div>
+        </div>
+
+        <div class="card pad">
+          <div class="sechd"><h3>④ 事件导演（可选）</h3><div class="sp"></div><span class="pill p-gray">CD_EventAgent × 0/1</span></div>
+          <div class="switchbox" style="margin-bottom:14px"><div class="switch" id="easw" onclick="toggleEA()"><i></i></div>
+            <div><div class="t">启用事件导演</div><div class="d">关闭则整条记录不创建</div></div></div>
+          <div class="form" id="eaForm"><div class="f"><label>名字 CD_name</label><input id="f_eaName" value="事件导演"></div>
+            <div class="f full"><label>提示词 CD_systemPrompt</label><textarea id="f_eaPrompt"></textarea></div></div>
+        </div>
+      </div>
+      <div class="card pad valid"><h3>实时校验</h3><div class="sub">R1–R14 · 不通过禁止写入</div>
+        <div id="checkList"></div><div class="vsum" id="vsum">—</div>
+        <button class="btn pri" style="width:100%;margin-bottom:8px" onclick="doPreview()">校验并预览 →</button>
+        <button class="btn" style="width:100%" onclick="doApply()">写入 Development</button>
+        <div class="callout warn" style="font-size:11.5px;margin-bottom:0">写入目标固定 Development；Production 只能通过发布中心复制。</div>
+      </div></div>
+    </section>
+
+    <!-- 3 预览 -->
+    <section class="screen" id="s3">
+      <div class="ph"><div><h1>校验与写入预览</h1><p>Dry-run · 先看清楚要写什么，再决定写入</p></div><div class="sp"></div>
+        <button class="btn" onclick="go(2)">← 返回编辑</button>
+        <button class="btn pri" onclick="doApply()">写入 Development</button></div>
+      <div class="envhero"><div><div class="big">DEVELOPMENT</div>
+        <div class="d">目标环境 · 唯一可写 · <span class="mono" id="previewContainer">—</span></div></div>
+        <div class="sp" style="flex:1"></div><span class="pill p-green" id="previewChecks">—</span><span class="pill p-blue" id="previewCount">—</span></div>
+      <div class="callout risk"><b>Production 不提供写入入口。</b>要上线必须去「发布中心」，由服务端从 Development 回读后复制，并经二次确认。</div>
+      <div id="opList"></div>
+      <div class="callout"><b>更新机制：</b>写错时回到编辑器改 JSON，再点「写入 Development」按同一组 <code>recordName</code> 幂等覆盖；快照存于 GitHub，Production 不受影响直到重新发布。</div>
+    </section>
+
+    <!-- 4 发布中心 -->
+    <section class="screen" id="s4">
+      <div class="ph"><div><h1>发布中心</h1><p>Development → Production · 唯一写线上的路径</p></div><div class="sp"></div>
+        <select id="pubSlug" style="width:220px" onchange="loadStatus()"></select>
+        <button class="btn" onclick="loadStatus()">刷新 diff</button>
+        <button class="btn pri" onclick="openConfirm()">发布到 Production →</button></div>
+      <div class="envhero"><div><div class="big" style="font-size:17px" id="pubTitle">—</div>
+        <div class="d" id="pubSummary">—</div></div><div class="sp" style="flex:1"></div><span class="pill p-amber" id="pubState">—</span></div>
+      <div class="diffgrid">
+        <div class="card pad diffcol"><h3><span class="pill p-blue">源 · DEVELOPMENT</span> 可编辑、可测试</h3><div id="diffList"></div></div>
+        <div class="card pad diffcol"><h3><span class="pill p-gray">目标 · PRODUCTION</span> 只读镜像</h3>
+          <div class="readonly">🔒 无任何字段级编辑入口 · 不接受前端传入字段值</div>
+          <div class="diffrow lock"><div class="t">将由服务端从 Development 回读后覆盖</div><div class="d">已存在 → forceReplace；不存在 → create；稳定 recordName 保证重放安全</div></div>
+          <div class="diffrow lock"><div class="t">发布后</div><div class="d">逐字段回读比对，结果写入一致性看板与操作日志</div></div></div>
+      </div>
+      <div class="callout warn"><b>二次确认要求：</b>勾选「已在 Development 测试通过」+ 手输模板 <code>slug</code>；服务端签发 5 分钟令牌并重新校验状态。草稿 / 未测试模板不可发布。</div>
+    </section>
+
+    <!-- 5 看板 -->
+    <section class="screen" id="s5">
+      <div class="ph"><div><h1>一致性看板 & 操作日志</h1><p>Production 只允许通过「重新发布」修复，不提供字段编辑</p></div><div class="sp"></div>
+        <button class="btn" onclick="loadDashboard()">刷新</button><button class="btn" onclick="go(4)">前往发布中心</button></div>
+      <div class="kpis" style="grid-template-columns:repeat(4,1fr)" id="dashKpis"></div>
+      <div class="card" style="margin-bottom:18px;padding:20px"><div class="sechd"><h3>Drift / 待发布差异</h3><div class="sp"></div><span class="pill p-amber">修复方式唯一：重新发布</span></div>
+        <table id="driftTable"></table></div>
+      <div class="card" style="padding:20px"><div class="sechd"><h3>操作日志</h3><div class="sp"></div><span class="pill p-gray">谁 / 何时 / 动作 / 环境 / 快照</span></div>
+        <table id="logTable"></table></div>
+    </section>
+  </main>
+</div>
+
+<!-- login -->
+<div class="mask on" id="loginMask"><div class="modal"><div class="mh"><h2>频道工作室 · 登录</h2><p>内部创作者工具 · 账号名单由 Vercel 环境变量提供</p></div>
+  <div class="mb"><div class="f"><label>账号</label><input id="loginUser" type="text" autocomplete="username"></div>
+    <div class="f" style="margin-top:12px"><label>口令</label><input id="loginPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
+    <div class="callout warn" id="loginErr" style="display:none;margin-bottom:0"></div></div>
+  <div class="mf"><button class="btn pri" onclick="doLogin()">登录</button></div></div></div>
+
+<!-- publish confirm -->
+<div class="mask" id="confirmMask"><div class="modal"><div class="mh"><h2>二次确认 · 发布到 Production</h2><p>此操作会把 Development 的内容复制到线上环境，App Store / TestFlight 用户将可见。</p></div>
+  <div class="mb"><div class="flowline"><div class="box dev">Development<br><span style="font-weight:400;font-size:10.5px">源 · 已测试</span></div>
+    <div class="arw">→</div><div class="box prod">Production<br><span style="font-weight:400;font-size:10.5px">目标 · 只读镜像</span></div></div>
+    <table style="margin-bottom:16px" id="confirmInfo"></table>
+    <label class="ckline"><input type="checkbox" id="ckok" onchange="checkConfirm()"><span>我已确认该频道已在 <b>Development</b> 环境测试通过，且内容可以对外发布。</span></label>
+    <div class="f"><label>输入模板 slug 以确认</label><input type="text" id="ckslug" oninput="checkConfirm()" placeholder="输入 slug"></div>
+    <div class="callout risk" style="font-size:11.5px;margin:14px 0 0">发布后 Production 与 Development 逐字段比对；若仍有差异，只能通过「重新发布」修复。</div></div>
+  <div class="mf"><button class="btn" onclick="closeConfirm()">取消</button><button class="btn pri" id="pubbtn" disabled onclick="doPublish()">确认发布</button></div></div></div>
+
+<input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+<div class="toast" id="toast"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

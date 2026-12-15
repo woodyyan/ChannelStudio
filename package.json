@@ -1,0 +1,12 @@
+{
+  "name": "buttonislands-channel-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "纽扣群岛频道工作室：模板编辑 → CloudKit development → 发布到 production",
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "hash": "node scripts/hash-password.js",
+    "check": "node scripts/verify-env.js",
+    "test:local": "node scripts/test-local.js"
+  }
+}
