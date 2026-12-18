@@ -1,5 +1,6 @@
 'use strict';
 
+const SAMPLE_ID = 'qiqi_world_reference'; // 与 lib/config.js 的 sampleId 保持一致
 const S = { user: null, container: '', templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
@@ -77,11 +78,41 @@ async function loadTemplates() {
         '<td><span class="pill ' + (t.playbooks ? 'p-blue' : 'p-gray') + '">' + (t.playbooks ? '启用' : '未启用') + '</span></td>' +
         '<td>' + (t.meta.version || 0) + '</td>' +
         '<td><button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
+        '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button> ' +
         '<button class="btn sm pri" onclick="goToPublish(\'' + esc(t.slug) + '\')">发布</button></td></tr>';
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>');
   const sel = $('#pubSlug');
   sel.innerHTML = S.templates.map(t => '<option value="' + esc(t.slug) + '">' + esc(t.title) + ' · ' + esc(t.slug) + '</option>').join('');
   if (S.cur.slug) sel.value = S.cur.slug;
+}
+
+/* ---------- sample ---------- */
+function syncSampleBanner() {
+  const b = $('#sampleBanner');
+  if (b) b.style.display = (val('f_id').trim() === SAMPLE_ID) ? 'block' : 'none';
+}
+function sampleGuard(t) {
+  if (String((t && t.id) || '').trim() === SAMPLE_ID) {
+    toast('这是参考样例：请先修改模板 id，再保存或写入');
+    return false;
+  }
+  return true;
+}
+async function loadSample() {
+  const cur = collectTemplate();
+  if ((cur.id || cur.title || (cur.characters || []).length) &&
+      !confirm('载入样例会覆盖当前编辑器内容，未保存的修改将丢失。继续？')) return;
+  try {
+    const r = await fetch('/examples/qiqi_world.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const sample = await r.json();
+    S.cur = { slug: null, sha: null, meta: { status: 'draft' } };
+    renderEditor(sample);
+    $('#edStatus').textContent = '样例 · 未保存';
+    $('#edSub').textContent = '琪琪的世界 · 参考剧本 · 请先改 id 与图片 URL';
+    go(2);
+    toast('已载入样例，仅供参照；请改 id 与图片 URL 后再保存');
+  } catch (e) { toast('载入样例失败：' + e.message); }
 }
 
 /* ---------- editor ---------- */
@@ -176,6 +207,7 @@ function renderEditor(t) {
   $('#f_eaName').value = (t.eventAgent && t.eventAgent.name) || '事件导演';
   $('#f_eaPrompt').value = (t.eventAgent && t.eventAgent.systemPrompt) || '';
   syncSwitches();
+  syncSampleBanner();
 }
 function newTemplate() {
   S.cur = { slug: null, sha: null, meta: { status: 'draft' } };
@@ -192,6 +224,7 @@ async function openTemplate(slug) {
 }
 async function saveTemplate(status, silent) {
   const t = collectTemplate();
+  if (!sampleGuard(t)) return false;
   if (!t.id) { toast('请先填写模板 id'); return false; }
   try {
     const d = await api('/api/save', { body: { template: t, sha: S.cur.sha, status: status || undefined } });
@@ -243,7 +276,7 @@ function renderChecks(checks) {
   sum.className = 'vsum' + (bad ? ' bad' : '');
 }
 let _vt;
-function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => renderChecks(null), 250); }
+function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); }, 250); }
 
 /* ---------- preview / apply ---------- */
 async function doPreview() {
@@ -263,6 +296,7 @@ async function doPreview() {
   } catch (e) { toast('预览失败：' + e.message); }
 }
 async function doApply() {
+  if (!sampleGuard(collectTemplate())) return;
   if (!S.preview || !S.preview.ok) { toast('请先通过校验并预览'); return; }
   if (!(await saveTemplate(null, true))) return;
   try {
@@ -343,13 +377,23 @@ $('#fileInput').addEventListener('change', e => {
   };
   r.readAsText(f); e.target.value = '';
 });
-function exportJSON() {
-  const t = $('#s2').classList.contains('on') ? collectTemplate() : null;
-  const data = t || (S.cur.slug ? null : null);
-  if (!data) { toast('请先进入编辑器或选择模板'); return; }
+function downloadJSON(data, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-  a.download = (data.id || 'template') + '.json'; a.click(); URL.revokeObjectURL(a.href);
+  a.download = (data.id || name || 'template') + '.json';
+  a.click(); URL.revokeObjectURL(a.href);
+}
+async function exportTemplate(slug) {
+  try {
+    const d = await api('/api/templates?slug=' + encodeURIComponent(slug));
+    downloadJSON(d.template, slug);
+    toast('已导出：' + slug + '.json');
+  } catch (e) { toast('导出失败：' + e.message); }
+}
+function exportJSON() {
+  if ($('#s2').classList.contains('on')) { const t = collectTemplate(); downloadJSON(t, t.id); return; }
+  if (S.cur.slug) { exportTemplate(S.cur.slug); return; }
+  toast('请在模板行点「导出」，或进入编辑器后导出');
 }
 document.addEventListener('input', localValidate);
 document.addEventListener('change', localValidate);

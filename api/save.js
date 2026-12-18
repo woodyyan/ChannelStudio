@@ -1,5 +1,6 @@
 'use strict';
 const { json, readBody, method, wrap } = require('../lib/http');
+const config = require('../lib/config');
 const { requireUser } = require('../lib/auth');
 const { validateTemplate } = require('../lib/validate');
 const { slugId } = require('../lib/schema');
@@ -9,6 +10,7 @@ module.exports = wrap(async (req, res) => {
   if (!method(req, res, ['POST'])) return;
   const actor = requireUser(req, res); if (!actor) return;
   const { template, sha, status } = await readBody(req);
+  if (template && slugId(template) === config.sampleId) return json(res, 400, { error: config.sampleId + ' 是参考样例，禁止保存；请先修改模板 id' });
   const vr = validateTemplate(template);
   if (!vr.ok) return json(res, 400, { error: '校验未通过', errors: vr.errors, checks: vr.checks });
   const slug = slugId(template);

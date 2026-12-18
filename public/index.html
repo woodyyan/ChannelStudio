@@ -46,9 +46,11 @@
     <section class="screen" id="s2">
       <div class="ph"><div><h1>模板编辑器 <span class="pill p-amber" id="edStatus">未加载</span></h1>
         <p id="edSub">从工作台选择模板，或新建</p></div><div class="sp"></div>
+        <button class="btn" onclick="loadSample()">载入样例：琪琪的世界</button>
         <button class="btn" onclick="saveTemplate('draft')">保存草稿</button>
         <button class="btn" onclick="saveTemplate('testing')">保存并定稿</button>
         <button class="btn pri" onclick="doPreview()">校验并预览 →</button></div>
+      <div class="callout warn" id="sampleBanner" style="display:none;margin-bottom:16px"><b>样例：琪琪的世界</b> · 由 App 既有剧本转写，供参考写法。图片 URL 为占位地址，部分章节关键词为补位示例。<b>请先修改模板 id 与图片 URL 再保存</b>；<code>qiqi_world_reference</code> 禁止保存 / 写入 Development。</div>
       <div class="edgrid"><div>
         <div class="card pad" style="margin-bottom:16px">
           <div class="sechd"><h3>① 故事 / 频道信息</h3><span class="pill p-blue">CD_Story × 1</span><div class="sp"></div><span class="pill p-gray">recordName 自动生成</span></div>
