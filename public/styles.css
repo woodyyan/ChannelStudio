@@ -110,5 +110,49 @@ pre{background:var(--dark);color:#E2E8F0;border-radius:9px;padding:13px 15px;fon
 .ckline input{margin-top:3px;width:15px;height:15px;accent-color:var(--blue)}
 .toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);background:#111827;color:#fff;padding:11px 18px;border-radius:10px;font-size:12.5px;font-weight:700;opacity:0;transition:.25s;z-index:80;pointer-events:none}
 .toast.on{opacity:1;transform:translateX(-50%)}
+/* ---- 图片上传组件（封面 / 角色头像共用）---- */
+.imgfield{grid-column:1/-1}
+#posterSlot{grid-column:1/-1}
+.imgrow{display:flex;gap:8px;align-items:center}
+.imgrow .urlinput{flex:1;min-width:0}
+.upbtn{display:flex;align-items:center;gap:6px;border:1px solid #A9C8F5;background:var(--blue-soft);color:var(--blue);
+  border-radius:8px;padding:8px 12px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.upbtn:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
+.upbtn:disabled{opacity:.55;cursor:not-allowed}
+.upbtn .ic{width:15px;height:15px;border:1.5px solid currentColor;border-radius:4px;position:relative;display:inline-block;flex:none}
+.upbtn .ic:after{content:"";position:absolute;left:4px;top:-5px;width:5px;height:7px;border-left:1.5px solid currentColor;border-top:1.5px solid currentColor;border-radius:2px 0 0 0}
+.imghint{margin-top:8px;border-left:3px solid var(--blue);background:var(--blue-soft);border-radius:0 8px 8px 0;padding:9px 12px;font-size:11.8px;color:var(--blue2);line-height:1.75}
+.imghint b{color:var(--ink)}
+.imghint .row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.imghint .kv{background:#fff;border:1px solid #D5E5FF;border-radius:5px;padding:1px 7px;font-weight:700}
+.imghint .note{color:var(--muted);font-weight:400;margin-top:3px}
+.dir{margin-top:8px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dir .mono{font-size:11.2px}
+.upstate{margin-top:9px;display:none;border-radius:8px;padding:9px 12px;font-size:12px;align-items:center;gap:10px;line-height:1.55}
+.upstate.show{display:flex}
+.upstate.busy{background:var(--blue-soft);color:var(--blue)}
+.upstate.ok{background:var(--green-soft);color:var(--green)}
+.upstate.err{background:var(--red-soft);color:var(--red)}
+.upstate .sp{flex:1;min-width:0}
+.upstate .mono{background:rgba(255,255,255,.75);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;display:inline-block;vertical-align:bottom}
+.upstate .wnote{color:var(--amber)}
+.bar{height:5px;border-radius:3px;background:#fff;overflow:hidden;flex:1;min-width:60px}
+.bar i{display:block;height:100%;background:var(--blue);width:0%;transition:width .3s}
+.preview{display:none;margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#FBFCFE;align-items:center;gap:14px}
+.preview.show{display:flex}
+.pv-frame{flex:none;background:linear-gradient(135deg,#DCEAFF,#9FC4FF 55%,#7FA9F5);border:1px solid #C7DCFF;position:relative;overflow:hidden}
+.pv-frame.poster{width:240px;height:96px;border-radius:8px}
+.pv-frame.avatar{width:64px;height:64px;border-radius:50%}
+.pv-frame img{width:100%;height:100%;object-fit:cover;display:block}
+.pv-thumb{width:64px;height:64px;flex:none;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.pv-thumb img{width:100%;height:100%;object-fit:contain}
+.pv-info{min-width:0;display:flex;flex-direction:column;gap:4px}
+.pv-info .t{font-size:12.5px;font-weight:800;color:var(--ink)}
+.pv-info .s{font-size:11.5px;color:var(--muted);word-break:break-all}
+.pv-info .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.pv-info .tags span{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:20px;background:var(--blue-soft);color:var(--blue)}
+.pv-info .tags span.g{background:var(--green-soft);color:var(--green)}
+.pv-info .pverr{display:none;font-size:11px;font-weight:700;color:var(--red)}
+.preview.imgerr .pverr{display:inline}
 @media(max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}.edgrid{grid-template-columns:1fr}.valid{position:static}}
 @media(max-width:760px){.side{display:none}main{margin-left:0;padding:76px 16px 70px}.kpis{grid-template-columns:repeat(2,1fr)}.form,.diffgrid{grid-template-columns:1fr}}

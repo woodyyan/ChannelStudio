@@ -58,7 +58,8 @@
             <div class="f"><label>模板 id（slug）<span class="req">*</span></label><input id="f_id" type="text" placeholder="midnight_bakery"><span class="hint">生成 <code>story_&lt;id&gt;</code> · 不可重复</span></div>
             <div class="f"><label>标题 CD_title<span class="req">*</span></label><input id="f_title" type="text"></div>
             <div class="f full"><label>介绍 CD_intro<span class="req">*</span></label><textarea id="f_intro"></textarea></div>
-            <div class="f"><label>封面 URL CD_poster<span class="req">*</span></label><input id="f_poster" type="url" placeholder="https://…"></div>
+            <!-- 封面与角色头像共用同一套 imageFieldHTML() 组件 -->
+            <div id="posterSlot"></div>
             <div class="f"><label>模型版本 CD_modelVersion（可选）</label><input id="f_model" type="text" placeholder="留空走全局配置"></div>
             <div class="f full"><label>标签 CD_tagsString<span class="req">*</span> <span class="hint">至少 1 个，自动用「;」拼接</span></label>
               <div class="chips" id="tagchips"><input type="text" id="taginput" placeholder="输入后回车添加…"></div></div>

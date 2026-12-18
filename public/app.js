@@ -1,7 +1,7 @@
 'use strict';
 
 const SAMPLE_ID = 'qiqi_world_reference'; // 与 lib/config.js 的 sampleId 保持一致
-const S = { user: null, container: '', templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null };
+const S = { user: null, container: '', uploadSpec: null, templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const val = id => (document.getElementById(id) || {}).value || '';
@@ -46,7 +46,8 @@ async function doLogin() {
 async function logout() { await api('/api/logout', { body: {} }); S.user = null; showLogin(); }
 async function bootstrap() {
   const m = await api('/api/me');
-  S.user = m.user; S.container = m.container;
+  S.user = m.user; S.container = m.container; S.uploadSpec = m.uploadSpec || null;
+  initImageFields();
   $('#containerName').textContent = m.container;
   $('#previewContainer').textContent = m.container;
   $('#who').textContent = (m.user && m.user.name || '–').slice(0, 1).toUpperCase();
@@ -115,6 +116,155 @@ async function loadSample() {
   } catch (e) { toast('载入样例失败：' + e.message); }
 }
 
+/* ---------- 图片上传（COS 预签名 PUT 直传） ---------- */
+// 与 lib/cos.js SPECS 完全一致；登录前 /api/me 未返回时用这份兜底，登录后以服务端为准。
+const DEFAULT_UPLOAD_SPEC = {
+  prefix: 'stories', publicBaseUrl: '', maxUploadBytes: 5 * 1024 * 1024, signTtl: 300,
+  kinds: {
+    poster: { dir: 'poster', maxBytes: 2 * 1024 * 1024, maxLabel: '2 MB', accept: ['image/jpeg', 'image/png'], formatLabel: 'JPG / PNG', width: 1200, height: 480, ratio: 2.5, ratioLabel: '约 2.5:1', minLabel: '最低 1024×400' },
+    avatar: { dir: 'avatar', maxBytes: 500 * 1024, maxLabel: '500 KB', accept: ['image/jpeg', 'image/png'], formatLabel: 'JPG / PNG', width: 400, height: 400, ratio: 1, ratioLabel: '必须 1:1', minLabel: '正方形' },
+  },
+};
+const CHANNEL_RE = /^[a-z0-9_]{1,64}$/;
+const uspec = () => (S.uploadSpec && S.uploadSpec.kinds ? S.uploadSpec : DEFAULT_UPLOAD_SPEC);
+const specOf = kind => uspec().kinds[kind] || DEFAULT_UPLOAD_SPEC.kinds[kind];
+// 目录名恒等于模板 id；本期不允许与 id 不同。未填/非法 id 落 _draft。
+const channelName = () => { const v = val('f_id').trim(); return CHANNEL_RE.test(v) ? v : '_draft'; };
+const sizeLabel = n => n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+
+function imageFieldHTML(kind, value, inputClass) {
+  const p = kind === 'poster';
+  return '<div class="imgfield" data-kind="' + kind + '">' +
+    '<label>' + (p ? '封面 URL CD_poster' : '头像 URL CD_avatar') + '<span class="req">*</span></label>' +
+    '<div class="imgrow"><input ' + (p ? 'id="f_poster"' : '') + ' class="urlinput ' + (inputClass || '') + '" type="url" value="' + esc(value || '') + '" placeholder="上传后自动填入，或手动粘贴 https://…">' +
+    '<button type="button" class="upbtn" onclick="pickImage(this)"><span class="ic"></span>上传图片</button></div>' +
+    '<div class="imghint" data-hint="' + kind + '"></div>' +
+    '<div class="dir">上传目标目录 <span class="mono dirval"></span><span class="hint"> · ' +
+    (p ? '目录名取模板 id；未填 id 时落 ' + uspec().prefix + '/_draft/' : '与封面共用同一个频道文件夹') + '</span></div>' +
+    '<div class="upstate"><span class="sp uptxt"></span></div>' +
+    '<div class="preview">' +
+      '<div class="pv-frame ' + kind + '"><img class="pv-img" alt="' + kind + ' 预览"></div>' +
+      '<div class="pv-thumb"><img class="pv-thumb-img" alt="64px 缩略图"></div>' +
+      '<div class="pv-info"><span class="t">' + (p ? '封面预览 · App 列表卡片效果' : '头像预览 · App 气泡效果') + '</span>' +
+      '<span class="s pvmeta">—</span><span class="tags"><span>' + (p ? '240×96 裁切预览' : '64px 圆形预览') +
+      '</span><span>64px 缩略图</span><span class="g">R7 ✓</span></span>' +
+      '<span class="pverr">图片不可访问，检查公有读 / URL</span></div>' +
+    '</div></div>';
+}
+function hintHTML(kind) {
+  const s = specOf(kind), p = kind === 'poster';
+  const kv = ['推荐 ' + s.width + '×' + s.height, s.minLabel, s.ratioLabel, s.formatLabel, '≤ ' + s.maxLabel];
+  const note = p
+    ? 'App 用 <code>scaledToFill</code> 裁切填满卡片，重要主体放中央，避免四角放文字。格式与大小超限会被拦截；尺寸偏离只提示、可继续。'
+    : 'App 裁成 40pt 圆形显示，主体居中、脸部占画面 60% 以上、不留透明边。新增角色卡片会自动带上同一组件与指导。';
+  return '<div class="row"><b>' + (p ? '封面' : '头像') + '规格指导</b>' +
+    kv.map(x => '<span class="kv">' + esc(x) + '</span>').join('') + '</div><div class="note">' + note + '</div>';
+}
+function syncDirs() {
+  const c = channelName(), p = uspec().prefix;
+  $$('.imgfield').forEach(f => {
+    const d = f.querySelector('.dirval');
+    if (d) d.textContent = p + '/' + c + '/' + specOf(f.dataset.kind).dir + '/';
+  });
+}
+function initImageFields() {
+  $$('.imgfield').forEach(f => {
+    const h = f.querySelector('.imghint'); if (h) h.innerHTML = hintHTML(f.dataset.kind);
+    const input = f.querySelector('.urlinput');
+    if (input && !f.dataset.bound) {
+      f.dataset.bound = '1';
+      let t;
+      input.addEventListener('input', () => {
+        clearTimeout(t);
+        t = setTimeout(() => {
+          const u = input.value.trim();
+          if (u === (f.dataset.lastUrl || '')) return; // 上传回填不重复触发
+          f.dataset.lastUrl = '';
+          if (/^https?:\/\/\S+/.test(u)) showPreview(f, u, '手动粘贴 URL');
+          else hidePreview(f);
+        }, 400);
+      });
+    }
+  });
+  syncDirs();
+}
+function upState(f, cls, html) {
+  const el = f.querySelector('.upstate');
+  el.className = 'upstate' + (cls ? ' show ' + cls : '');
+  f.querySelector('.uptxt').innerHTML = html || '';
+}
+function showPreview(f, url, meta) {
+  const pv = f.querySelector('.preview'), main = f.querySelector('.pv-img'), thumb = f.querySelector('.pv-thumb-img');
+  f.dataset.lastUrl = url;
+  pv.classList.remove('imgerr');
+  main.onerror = () => pv.classList.add('imgerr');
+  main.onload = () => {
+    pv.classList.remove('imgerr');
+    const m = f.querySelector('.pvmeta');
+    if (main.naturalWidth && m && m.dataset.meta) m.textContent = m.dataset.meta + ' · ' + main.naturalWidth + '×' + main.naturalHeight;
+  };
+  thumb.onerror = () => {};
+  const m = f.querySelector('.pvmeta'); m.textContent = meta || '—'; m.dataset.meta = meta || '';
+  main.src = url; thumb.src = url; pv.classList.add('show');
+}
+function hidePreview(f) {
+  f.querySelector('.preview').classList.remove('show', 'imgerr');
+  f.dataset.lastUrl = '';
+}
+function pickImage(btn) {
+  const f = btn.closest('.imgfield'); if (!f) return;
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = specOf(f.dataset.kind).accept.join(','); inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.addEventListener('change', () => { const file = inp.files && inp.files[0]; inp.remove(); if (file) onImageChosen(file, f); });
+  inp.click();
+}
+function readDims(file) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve({ w: img.naturalWidth, h: img.naturalHeight }); };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+    img.src = url;
+  });
+}
+function dimWarn(kind, d) {
+  const s = specOf(kind);
+  if (!d || !d.h) return '';
+  const r = d.w / d.h;
+  const off = kind === 'avatar' ? Math.abs(r - 1) > 0.02 : Math.abs(r - s.ratio) > 0.35;
+  const small = d.w < (kind === 'poster' ? 1024 : 200) || d.h < (kind === 'poster' ? 400 : 200);
+  if (!off && !small) return '';
+  return '尺寸提示：当前 ' + d.w + '×' + d.h + '，建议 ' + s.width + '×' + s.height + '（' + s.ratioLabel + '）；仅警示，不拦截上传。';
+}
+async function onImageChosen(file, f) {
+  const kind = f.dataset.kind, s = specOf(kind), us = uspec();
+  const fail = msg => { upState(f, 'err', '<span class="sp"><b>已拦截：' + esc(msg) + '</b><br>输入框与原预览保持不变。</span><span class="pill p-red">已拦截</span>'); };
+  if (!s.accept.includes(file.type)) return fail('格式仅支持 ' + s.formatLabel + '，当前 ' + (file.type || '未知类型'));
+  if (file.size > s.maxBytes) return fail('文件 ' + sizeLabel(file.size) + ' 超过' + (kind === 'poster' ? '封面' : '头像') + ' ' + s.maxLabel + ' 上限');
+  if (file.size > us.maxUploadBytes) return fail('文件超过全局 ' + sizeLabel(us.maxUploadBytes) + ' 上传闸门');
+  const d = await readDims(file);
+  const warn = dimWarn(kind, d);
+  const bar = '<span class="bar"><i></i></span>';
+  upState(f, 'busy', '<span>正在校验并上传到 COS…</span>' + bar);
+  try {
+    const sig = await api('/api/upload-sign', { body: { kind, channel: channelName(), contentType: file.type, size: file.size } });
+    const b = f.querySelector('.bar i'); if (b) b.style.width = '35%';
+    const r = await fetch(sig.uploadUrl, { method: 'PUT', headers: sig.headers, body: file });
+    if (!r.ok) {
+      let why = ''; try { why = (await r.text()).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); } catch (e) {}
+      throw new Error('COS 返回 HTTP ' + r.status + (why ? ' · ' + why : '') + '（检查 CORS / 桶策略 / 密钥）');
+    }
+    const bf = f.querySelector('.bar i'); if (bf) bf.style.width = '100%';
+    const input = f.querySelector('.urlinput');
+    input.value = sig.publicUrl;
+    const meta = sig.key.split('/').pop() + ' · ' + (d ? d.w + '×' + d.h + ' · ' : '') + sizeLabel(file.size);
+    upState(f, 'ok', '<span class="sp"><b>上传成功 · URL 已自动填入</b><br><span class="mono">' + esc(sig.key) + '</span>' +
+      (warn ? '<br><span class="wnote">' + esc(warn) + '</span>' : '') + '</span><span class="pill p-green">R7 ✓</span>');
+    showPreview(f, sig.publicUrl, meta);
+    input.dispatchEvent(new Event('input', { bubbles: true })); // 触发 R1–R14 实时校验
+  } catch (e) { upState(f, 'err', '<span class="sp"><b>上传失败：' + esc(e.message) + '</b><br>输入框与原预览保持不变。</span><span class="pill p-red">已拦截</span>'); }
+}
+
 /* ---------- editor ---------- */
 function chips(container) { return $$(container + ' .chip').map(c => c.childNodes[0].textContent.trim()).filter(Boolean); }
 function chipHTML(text) { return '<span class="chip">' + esc(text) + '<b>×</b></span>'; }
@@ -135,7 +285,7 @@ function charCardHTML(c, i) {
     '<div class="form reqmark">' +
     '<div class="f"><label>key（仅用于 ID）</label><input class="c-key" value="' + esc(c.key || '') + '" placeholder="owner"></div>' +
     '<div class="f"><label>名字 CD_name<span class="req">*</span></label><input class="c-name" value="' + esc(c.name || '') + '"></div>' +
-    '<div class="f"><label>头像 URL CD_avatar<span class="req">*</span></label><input class="c-avatar" type="url" value="' + esc(c.avatar || '') + '" placeholder="https://…"></div>' +
+    imageFieldHTML('avatar', c.avatar, 'c-avatar') +
     '<div class="f"><label>是否「我」CD_isUser</label><select class="c-isuser"><option value="0"' + (!c.isUser ? ' selected' : '') + '>否（0）</option><option value="1"' + (c.isUser ? ' selected' : '') + '>是（1）· 恰好一个</option></select></div>' +
     '<div class="f full"><label>角色介绍 CD_intro<span class="req">*</span></label><input class="c-intro" value="' + esc(c.intro || '') + '"></div>' +
     '<div class="f full"><label>角色提示词 CD_systemPrompt<span class="req">*</span></label><textarea class="c-prompt">' + esc(c.systemPrompt || '') + '</textarea></div>' +
@@ -160,7 +310,7 @@ function renderStages() {
   localValidate();
 }
 function removeEl(btn, sel) { const el = btn.closest(sel); if (el) el.remove(); }
-function addCharacter() { $('#charList').insertAdjacentHTML('beforeend', charCardHTML({}, $$('#charList .charcard').length)); localValidate(); }
+function addCharacter() { $('#charList').insertAdjacentHTML('beforeend', charCardHTML({}, $$('#charList .charcard').length)); initImageFields(); localValidate(); }
 function addPlaybook(btn) { const c = btn.closest('.charcard'); c.querySelector('.pbList').insertAdjacentHTML('beforeend', pbHTML({}, c.querySelectorAll('.pb').length)); renderStages(); }
 function togglePB() { $('#pbsw').classList.toggle('on'); syncSwitches(); }
 function toggleEA() { $('#easw').classList.toggle('on'); syncSwitches(); }
@@ -202,6 +352,12 @@ function renderEditor(t) {
   $('#f_strategy').value = t.replyStrategy || 'defaultChain'; $('#f_number').value = t.number || '';
   setChips('#tagchips', t.tags || []);
   $('#charList').innerHTML = (t.characters || []).map((c, i) => charCardHTML(c, i)).join('');
+  initImageFields();
+  $$('.imgfield').forEach(f => {
+    const u = f.querySelector('.urlinput').value.trim();
+    if (/^https?:\/\/\S+/.test(u)) showPreview(f, u, '已保存的 URL'); else hidePreview(f);
+    upState(f, '', '');
+  });
   $('#pbsw').classList.toggle('on', t.playbooksEnabled !== false && (t.characters || []).some(c => (c.playbooks || []).length));
   $('#easw').classList.toggle('on', !!(t.eventAgent && t.eventAgent.enabled !== false));
   $('#f_eaName').value = (t.eventAgent && t.eventAgent.name) || '事件导演';
@@ -276,7 +432,7 @@ function renderChecks(checks) {
   sum.className = 'vsum' + (bad ? ' bad' : '');
 }
 let _vt;
-function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); }, 250); }
+function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); syncDirs(); }, 250); }
 
 /* ---------- preview / apply ---------- */
 async function doPreview() {
@@ -406,4 +562,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('click', e => {
   if (e.target.matches('.chip b')) { e.target.parentNode.remove(); localValidate(); }
 });
+// 同步挂载封面组件，保证登录前 / 登录后 DOM 结构一致；角色头像走同一个 imageFieldHTML()。
+$('#posterSlot').innerHTML = imageFieldHTML('poster', '');
+initImageFields();
 bootstrap().catch(e => { console.error(e); $('#loginErr').textContent = e.message; $('#loginErr').style.display = 'block'; showLogin(); });
