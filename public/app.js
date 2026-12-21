@@ -1,6 +1,8 @@
 'use strict';
 
 const SAMPLE_ID = 'qiqi_world_reference'; // 与 lib/config.js 的 sampleId 保持一致
+const LOCALE_LABELS = { 'zh-Hans': '简体中文', 'zh-Hant': '繁体中文（港/台/澳）', 'en-US': '英文（美国）', 'ja-JP': '日文', 'ko-KR': '韩文' };
+const DEFAULT_LOCALES = ['zh-Hans', 'zh-Hant', 'en-US', 'ja-JP', 'ko-KR'];
 const S = { user: null, container: '', uploadSpec: null, activeChar: 0, templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
@@ -47,6 +49,8 @@ async function logout() { await api('/api/logout', { body: {} }); S.user = null;
 async function bootstrap() {
   const m = await api('/api/me');
   S.user = m.user; S.container = m.container; S.uploadSpec = m.uploadSpec || null;
+  S.locales = (m.locales && m.locales.length) ? m.locales : DEFAULT_LOCALES;
+  $('#f_locale').innerHTML = S.locales.map(l => '<option value="' + esc(l) + '">' + esc(l) + ' · ' + esc(LOCALE_LABELS[l] || l) + '</option>').join('');
   initImageFields();
   $('#containerName').textContent = m.container;
   $('#previewContainer').textContent = m.container;
@@ -68,7 +72,7 @@ async function loadTemplates() {
     [S.templates.length, '模板总数'], [draft, '草稿（isDeleted=1）'], [testing, '已测试 / 待发布'],
     [published, '已发布 Production'], [S.templates.filter(t => t.playbooks).length, '启用 Playbook'],
   ].map(([v, k]) => '<div class="card kpi"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>').join('');
-  $('#tplTable').innerHTML = '<tr><th>模板 / slug</th><th>状态</th><th>Development</th><th>Production</th><th>Playbook</th><th>版本</th><th></th></tr>' +
+  $('#tplTable').innerHTML = '<tr><th>模板 / slug</th><th>状态</th><th>Development</th><th>Production</th><th>内容语言</th><th>Playbook</th><th>版本</th><th></th></tr>' +
     (S.templates.length ? S.templates.map(t => {
       const st = t.meta.status || 'draft';
       const pill = st === 'published' ? 'p-green' : st === 'testing' ? 'p-amber' : 'p-gray';
@@ -76,12 +80,13 @@ async function loadTemplates() {
       return '<tr><td><b>' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span></td>' +
         '<td><span class="pill ' + pill + '">' + label + '</span></td><td>v' + (t.meta.version || 0) + (t.meta.lastApplied ? ' · 已写入' : ' · 未写入') + '</td>' +
         '<td>' + (t.meta.lastPublished ? 'v' + (t.meta.version || 0) + ' · 已发布' : '—') + '</td>' +
+        '<td><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' + (t.regions ? '<br><span class="mono">' + esc(t.regions) + '</span>' : '') + '</td>' +
         '<td><span class="pill ' + (t.playbooks ? 'p-blue' : 'p-gray') + '">' + (t.playbooks ? '启用' : '未启用') + '</span></td>' +
         '<td>' + (t.meta.version || 0) + '</td>' +
         '<td><button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
         '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button> ' +
         '<button class="btn sm pri" onclick="goToPublish(\'' + esc(t.slug) + '\')">发布</button></td></tr>';
-    }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>');
+    }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>');
   const sel = $('#pubSlug');
   sel.innerHTML = S.templates.map(t => '<option value="' + esc(t.slug) + '">' + esc(t.title) + ' · ' + esc(t.slug) + '</option>').join('');
   if (S.cur.slug) sel.value = S.cur.slug;
@@ -406,6 +411,7 @@ function collectTemplate() {
   const t = {
     id: val('f_id').trim(), title: val('f_title'), intro: val('f_intro'), poster: val('f_poster').trim(),
     tags: chips('#tagchips'), replyStrategy: val('f_strategy'), playbooksEnabled: pbOn,
+    locale: val('f_locale') || 'zh-Hans', regions: val('f_regions').trim(),
     characters: $$('#charList .charcard').map(c => ({
       key: c.querySelector('.c-key').value.trim(), name: c.querySelector('.c-name').value,
       avatar: c.querySelector('.c-avatar').value.trim(), intro: c.querySelector('.c-intro').value,
@@ -428,6 +434,8 @@ function renderEditor(t) {
   $('#f_id').value = t.id || ''; $('#f_title').value = t.title || ''; $('#f_intro').value = t.intro || '';
   $('#f_poster').value = t.poster || ''; $('#f_model').value = t.modelVersion || '';
   $('#f_strategy').value = t.replyStrategy || 'defaultChain'; $('#f_number').value = t.number || '';
+  $('#f_locale').value = t.locale || 'zh-Hans';
+  $('#f_regions').value = Array.isArray(t.regions) ? t.regions.join(',') : (t.regions || '');
   setChips('#tagchips', t.tags || []);
   $('#charList').innerHTML = (t.characters || []).map((c, i) => charCardHTML(c, i)).join('');
   initImageFields();
@@ -499,11 +507,18 @@ function localChecks(t) {
   const raw = JSON.stringify(t);
   ['CD_storyId', 'CD_characterId', 'recordName'].forEach(k => { if (raw.includes('"' + k + '"')) bad.R12 = 1; });
   if (raw.length > 200 * 1024) bad.R10 = 1;
-  return Object.keys({ R1: 1, R2: 1, R3: 1, R4: 1, R5: 1, R6: 1, R7: 1, R8: 1, R9: 1, R10: 1, R11: 1, R12: 1, R13: 1, R14: 1 })
+  // P1 · 内容语言与地区白名单
+  if (!(S.locales || DEFAULT_LOCALES).includes(t.locale)) bad.R19 = 1;
+  ['CD_locale', 'CD_regions', 'CD_version', 'CD_isDeleted', 'localePack'].forEach(k => { if (raw.includes('"' + k + '"')) bad.R20 = 1; });
+  const codes = String(t.regions || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  if (codes.some(c => !/^[A-Z]{2}$/.test(c)) || new Set(codes).size !== codes.length) bad.R21 = 1;
+  return Object.keys({ R1: 1, R2: 1, R3: 1, R4: 1, R5: 1, R6: 1, R7: 1, R8: 1, R9: 1, R10: 1, R11: 1, R12: 1, R13: 1, R14: 1,
+    R19: 1, R20: 1, R21: 1, R22: 1, R23: 1 })
     .map(id => ({ id, ok: !bad[id] }));
 }
 function renderChecks(checks) {
-  const labels = { R1: 'slug / 标题 / 介绍', R2: '恰好 1 个「我」角色', R3: '角色 name / key 唯一', R4: 'stage 从 1 连续', R5: 'tags / 关键词分号规范', R6: 'replyStrategy 枚举', R7: 'poster / avatar 必填 URL', R8: 'number 正整数', R9: '字段类型映射', R10: '提示词长度', R11: 'Playbook 4 字段必填', R12: '外键自动关联', R13: '仅 Development 可写', R14: '发布前置二次确认' };
+  const labels = { R1: 'slug / 标题 / 介绍', R2: '恰好 1 个「我」角色', R3: '角色 name / key 唯一', R4: 'stage 从 1 连续', R5: 'tags / 关键词分号规范', R6: 'replyStrategy 枚举', R7: 'poster / avatar 必填 URL', R8: 'number 正整数', R9: '字段类型映射', R10: '提示词长度', R11: 'Playbook 4 字段必填', R12: '外键自动关联', R13: '仅 Development 可写', R14: '发布前置二次确认',
+    R19: '内容语言 CD_locale 白名单', R20: '语言包外键自动关联', R21: 'CD_regions 合法地区码', R22: '不做跨语言机翻', R23: '语言包草稿/定稿与看板' };
   const list = checks && checks.length ? checks.map(c => ({ id: c.id, ok: c.ok, label: c.label || labels[c.id] })) : localChecks(collectTemplate()).map(c => ({ ...c, label: labels[c.id] }));
   $('#checkList').innerHTML = list.map(c => '<div class="vr' + (c.ok ? '' : ' bad') + '"><span class="s">' + (c.ok ? '✓' : '!') + '</span><span class="id">' + c.id + '</span><span>' + esc(c.label) + '</span></div>').join('');
   const bad = list.filter(c => !c.ok).length;
@@ -518,7 +533,7 @@ async function doPreview() {
   try {
     const d = await api('/api/preview', { body: { template: collectTemplate() } });
     S.preview = d; renderChecks(d.checks);
-    $('#previewChecks').textContent = d.ok ? 'R1–R14 全通过' : '校验未通过';
+    $('#previewChecks').textContent = d.ok ? 'R1–R14 · R19–R23 全通过' : '校验未通过';
     $('#previewChecks').className = 'pill ' + (d.ok ? 'p-green' : 'p-red');
     $('#previewCount').textContent = (d.operations || []).length + ' 条 operations';
     $('#opList').innerHTML = (d.operations || []).length ? (d.operations || []).map((o, i) =>
@@ -550,7 +565,7 @@ async function loadStatus() {
     S.status = d;
     const t = S.templates.find(x => x.slug === slug);
     $('#pubTitle').textContent = (t ? t.title : slug) + ' · ' + slug;
-    $('#pubSummary').textContent = 'Development ' + d.devCount + ' 条 · Production ' + d.prodCount + ' 条 · 差异 ' + d.diff.length + ' 处';
+    $('#pubSummary').textContent = '内容语言 ' + (t ? t.locale : 'zh-Hans') + ' · Development ' + d.devCount + ' 条 · Production ' + d.prodCount + ' 条 · 差异 ' + d.diff.length + ' 处';
     $('#pubState').textContent = d.consistent ? '两端一致' : '待发布';
     $('#pubState').className = 'pill ' + (d.consistent ? 'p-green' : 'p-amber');
     $('#diffList').innerHTML = d.diff.length ? d.diff.map(x =>

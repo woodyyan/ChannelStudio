@@ -12,5 +12,6 @@ module.exports = wrap(async (req, res) => {
     writeEnvironment: 'development',
     readOnlyEnvironment: 'production',
     uploadSpec: cos.specPayload(),
+    locales: config.locales,
   });
 });

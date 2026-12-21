@@ -5,6 +5,8 @@
   "poster": "https://cdn.woodystudio.app/poster/midnight-bakery.jpg",
   "tags": ["治愈", "奇幻"],
   "replyStrategy": "defaultChain",
+  "locale": "zh-Hans",
+  "regions": "CN",
   "playbooksEnabled": true,
   "characters": [
     {

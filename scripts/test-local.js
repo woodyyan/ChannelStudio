@@ -2,12 +2,12 @@
 // 不联网的本地自测：校验规则 + ID 自动关联 + operations 生成 + 可选 Playbook。
 const assert = require('assert');
 const { validateTemplate } = require('../lib/validate');
-const { buildOperations, names } = require('../lib/schema');
+const { buildOperations, names, localePackName } = require('../lib/schema');
 const sample = require('../examples/midnight_bakery.json');
 
 const vr = validateTemplate(sample);
 assert(vr.ok, '示例模板应通过校验: ' + JSON.stringify(vr.errors));
-console.log('OK  R1-R14 校验通过（' + vr.checks.length + ' 条）');
+console.log('OK  R1-R14 · R19-R23 校验通过（' + vr.checks.length + ' 条）');
 
 const n = names(sample);
 assert.equal(n.story, 'story_midnight_bakery');
@@ -17,7 +17,7 @@ console.log('OK  recordName 推导: ' + n.story + ' / ' + n.characters.owner);
 const ops = buildOperations(sample, { number: 9, isDeleted: 0, now: 1765785600000 });
 const byType = {};
 ops.forEach(o => { byType[o.record.recordType] = (byType[o.record.recordType] || 0) + 1; });
-assert.deepStrictEqual(byType, { CD_Story: 1, CD_StoryCharacter: 2, CD_Playbook: 2, CD_EventAgent: 1 }, '记录数不符: ' + JSON.stringify(byType));
+assert.deepStrictEqual(byType, { CD_Story: 1, CD_StoryCharacter: 2, CD_Playbook: 2, CD_EventAgent: 1, CD_StoryLocalePack: 1 }, '记录数不符: ' + JSON.stringify(byType));
 const story = ops[0].record;
 assert.equal(story.fields.CD_tagsString.value, '治愈;奇幻');
 assert.equal(story.fields.CD_poster.value, sample.poster);
@@ -39,6 +39,42 @@ assert(!ops2.some(o => o.record.recordType === 'CD_Playbook'), '关闭 Playbook 
 // CD_EventAgent 无 isDeleted 字段（App 侧也没有），隐藏由 Story 的 isDeleted 控制
 assert(ops2.filter(o => o.record.fields.CD_isDeleted).every(o => o.record.fields.CD_isDeleted.value === 1), '草稿应全部 isDeleted=1');
 console.log('OK  Playbook 整表可选 + 草稿 isDeleted=1');
+
+// ---- P1 · CD_StoryLocalePack 绑定表 ----
+const pack = ops.find(o => o.record.recordType === 'CD_StoryLocalePack');
+assert.equal(pack.record.recordName, 'loc_midnight_bakery_zh-Hans');
+assert.equal(pack.record.fields.CD_storyId.value, n.story, '语言包 CD_storyId 未自动关联');
+assert.equal(pack.record.fields.CD_locale.value, 'zh-Hans');
+assert.equal(pack.record.fields.CD_regions.value, 'CN');
+assert.equal(pack.record.fields.CD_version.value, 1);
+assert.equal(pack.record.fields.CD_isDeleted.value, 0);
+assert.equal(pack.record.fields.CD_payload, undefined, 'CD_payload 不启用、不保留');
+console.log('OK  语言包稳定 recordName / 自动外键 / 无 CD_payload');
+
+const enT = Object.assign({}, sample, { id: 'midnight_bakery_en', locale: 'en-US', regions: 'US,CA,GB' });
+assert.equal(localePackName(enT), 'loc_midnight_bakery_en_en-US');
+const enPack = buildOperations(enT, { number: 10, isDeleted: 1 }).find(o => o.record.recordType === 'CD_StoryLocalePack');
+assert.equal(enPack.record.fields.CD_storyId.value, 'story_midnight_bakery_en');
+assert.equal(enPack.record.fields.CD_regions.value, 'US,CA,GB');
+assert.equal(enPack.record.fields.CD_isDeleted.value, 1, '草稿语言包 isDeleted=1');
+console.log('OK  独立英文模板 = 独立语言包记录；草稿/定稿同步');
+
+const badLocale = Object.assign({}, sample, { locale: 'fr-FR' });
+assert(validateTemplate(badLocale).errors.some(e => e.code === 'R19'), 'R19 应拦截白名单外语言');
+const badRegions = Object.assign({}, sample, { regions: '../escape' });
+assert(validateTemplate(badRegions).errors.some(e => e.code === 'R21'), 'R21 应拦截非法地区/路径穿越');
+const manual = Object.assign({}, sample, { CD_locale: 'en-US' });
+assert(validateTemplate(manual).errors.some(e => e.code === 'R20'), 'R20 应拦截手工语言包字段');
+console.log('OK  R19 / R20 / R21 拦截生效');
+
+const config = require('../lib/config');
+const { isMissingRecordType } = require('../lib/cloudkit');
+assert(config.recordTypes.includes('CD_StoryLocalePack'), '新 recordType 需纳入 apply/publish/status');
+assert.equal(config.locales.length, 5);
+assert(isMissingRecordType({ serverErrorCode: 'UNKNOWN_RECORD_TYPE' }));
+assert(isMissingRecordType({ message: 'CloudKit 400: unknown record type CD_StoryLocalePack' }));
+assert(!isMissingRecordType({ serverErrorCode: 'BAD_REQUEST', message: 'invalid query' }), '真实查询错误不得被吞');
+console.log('OK  recordTypes / locales / development 首次建 schema 的容错判断');
 
 const bad = JSON.parse(JSON.stringify(sample));
 bad.characters[0].avatar = '';

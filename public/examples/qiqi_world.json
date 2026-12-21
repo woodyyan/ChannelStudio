@@ -5,6 +5,8 @@
   "poster": "https://example.com/poster/qiqi_world.jpg",
   "tags": ["奇幻", "治愈"],
   "replyStrategy": "defaultChain",
+  "locale": "zh-Hans",
+  "regions": "CN",
   "playbooksEnabled": true,
   "characters": [
     {
