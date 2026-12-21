@@ -69,10 +69,11 @@
         </div>
 
         <div class="card pad" style="margin-bottom:16px">
-          <div class="sechd"><h3>② 角色</h3><span class="pill p-blue">CD_StoryCharacter × N</span><div class="sp"></div>
+          <div class="sechd"><h3>② 角色</h3><span class="pill p-blue" id="charCount">CD_StoryCharacter × 0</span><div class="sp"></div>
             <button class="btn sm" onclick="addCharacter()">+ 添加角色</button></div>
+          <div class="chartabs" id="charTabs"></div>
           <div id="charList"></div>
-          <div class="callout" style="margin-bottom:0">恰好 1 个角色需勾选「我」（<code>CD_isUser=1</code>），否则 App 无法发言。<code>CD_storyId</code> 由服务端自动关联。</div>
+          <div class="callout" style="margin-bottom:0">用上方 tab 切换角色，一次只编辑一个；tab 显示头像缩略图，<b>红点</b>表示该角色有必填未补（含头像 URL）。恰好 1 个角色需勾选「我」（<code>CD_isUser=1</code>），否则 App 无法发言。<code>CD_storyId</code> 由服务端自动关联。</div>
         </div>
 
         <div class="card pad" style="margin-bottom:16px">

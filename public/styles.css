@@ -67,7 +67,24 @@ textarea{resize:vertical;min-height:74px;line-height:1.6}
 .chip{background:var(--blue-soft);color:var(--blue);font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:6px;display:flex;gap:6px;align-items:center}
 .chip b{cursor:pointer;color:#6E9BE0;font-size:13px;line-height:1}
 .chips input{border:0;outline:none;flex:1;min-width:90px;padding:2px;font-size:12.5px;box-shadow:none!important}
-.charcard{padding:16px;margin-bottom:12px;border:1px solid var(--line);border-radius:11px;background:#FCFDFF}
+/* 角色 tab：横向并排切换，一次只显示一张卡片 */
+.chartabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 11px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.chartab{display:flex;align-items:center;gap:8px;flex:none;min-width:138px;max-width:220px;padding:8px 11px;border:1px solid var(--line);
+  border-radius:9px;background:#fff;cursor:pointer;text-align:left;color:var(--ink2);transition:.15s}
+.chartab:hover{background:#F9FBFF;border-color:#C9D6EC}
+.chartab.on{background:var(--blue-soft);border-color:var(--blue);box-shadow:0 0 0 2px rgba(11,95,217,.08)}
+.chartab.bad:not(.on){border-color:#F3C5C0}
+.tabava{width:26px;height:26px;border-radius:50%;flex:none;overflow:hidden;border:1px solid #C9DCF7;
+  background:linear-gradient(145deg,#DCE9FF,#A8C8F5);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:var(--blue2)}
+.tabava img{width:100%;height:100%;object-fit:cover;display:block}
+.tabtxt{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.tabtxt b{font-size:12.2px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabtxt small{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabdot{display:none;width:7px;height:7px;border-radius:50%;background:var(--red);flex:none;margin-left:auto}
+.chartab.bad .tabdot{display:block}
+.chartabempty{font-size:12px;color:var(--muted);padding:8px 2px}
+.charcard{display:none;padding:16px;margin-bottom:12px;border:1px solid var(--line);border-radius:11px;background:#FCFDFF}
+.charcard.on{display:block}
 .charhd{display:flex;align-items:center;gap:10px;margin-bottom:13px}
 .ava{width:34px;height:34px;border-radius:50%;background:linear-gradient(145deg,#DCE9FF,#A8C8F5);border:1px solid #C9DCF7;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--blue2);font-weight:800}
 .charhd b{font-size:13.5px}

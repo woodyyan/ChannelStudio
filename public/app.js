@@ -1,7 +1,7 @@
 'use strict';
 
 const SAMPLE_ID = 'qiqi_world_reference'; // 与 lib/config.js 的 sampleId 保持一致
-const S = { user: null, container: '', uploadSpec: null, templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null };
+const S = { user: null, container: '', uploadSpec: null, activeChar: 0, templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const val = id => (document.getElementById(id) || {}).value || '';
@@ -281,7 +281,7 @@ function charCardHTML(c, i) {
   return '<div class="charcard" data-i="' + i + '">' +
     '<div class="charhd"><div class="ava">' + esc((c.name || '角').slice(0, 1)) + '</div>' +
     '<div><b>' + esc(c.name || '新角色') + '</b><br><span class="mono">char_&lt;id&gt;_&lt;key&gt;</span></div><div class="sp"></div>' +
-    '<button class="btn sm" onclick="removeEl(this,\'.charcard\');renderStages()">删除</button></div>' +
+    '<button class="btn sm" onclick="removeCharacter(this)">删除角色</button></div>' +
     '<div class="form reqmark">' +
     '<div class="f"><label>key（仅用于 ID）</label><input class="c-key" value="' + esc(c.key || '') + '" placeholder="owner"></div>' +
     '<div class="f"><label>名字 CD_name<span class="req">*</span></label><input class="c-name" value="' + esc(c.name || '') + '"></div>' +
@@ -310,7 +310,85 @@ function renderStages() {
   localValidate();
 }
 function removeEl(btn, sel) { const el = btn.closest(sel); if (el) el.remove(); }
-function addCharacter() { $('#charList').insertAdjacentHTML('beforeend', charCardHTML({}, $$('#charList .charcard').length)); initImageFields(); localValidate(); }
+
+/* ---------- 角色 tab（一次只显示一个角色，避免长页平铺串图） ---------- */
+const charCards = () => $$('#charList .charcard');
+function charIssues(c) {
+  const ne = s => typeof s === 'string' && s.trim().length > 0;
+  const out = [];
+  if (!ne(c.querySelector('.c-key').value)) out.push('key');
+  if (!ne(c.querySelector('.c-name').value)) out.push('名字');
+  if (!/^https?:\/\/\S+/.test(c.querySelector('.c-avatar').value.trim())) out.push('头像 URL');
+  if (!ne(c.querySelector('.c-intro').value)) out.push('介绍');
+  if (c.querySelector('.c-isuser').value !== '1' && !ne(c.querySelector('.c-prompt').value)) out.push('提示词');
+  if ($('#pbsw').classList.contains('on')) {
+    c.querySelectorAll('.pb').forEach((p, j) => {
+      if (!ne(p.querySelector('.p-line').value) || !ne(p.querySelector('.p-prompt').value) || !p.querySelectorAll('.p-chips .chip').length)
+        out.push('stage ' + (j + 1) + ' 四字段');
+    });
+  }
+  return out;
+}
+function renderCharTabs() {
+  const cards = charCards(), tabs = $('#charTabs');
+  if (S.activeChar >= cards.length) S.activeChar = Math.max(0, cards.length - 1);
+  $('#charCount').textContent = 'CD_StoryCharacter × ' + cards.length;
+  tabs.innerHTML = cards.length ? cards.map((c, i) => {
+    const name = c.querySelector('.c-name').value.trim(), key = c.querySelector('.c-key').value.trim();
+    const ava = c.querySelector('.c-avatar').value.trim();
+    return '<button type="button" class="chartab' + (i === S.activeChar ? ' on' : '') + '" data-ci="' + i + '" onclick="switchChar(' + i + ')">' +
+      '<span class="tabava">' + (/^https?:\/\/\S+/.test(ava) ? '<img src="' + esc(ava) + '" alt="">' : esc((name || '角').slice(0, 1))) + '</span>' +
+      '<span class="tabtxt"><b>' + esc(name || '未命名角色') + '</b><small>' + esc(key || 'key 未填') + '</small></span>' +
+      '<span class="tabdot"></span></button>';
+  }).join('') : '<div class="chartabempty">还没有角色，点「+ 添加角色」开始</div>';
+  cards.forEach((c, i) => c.classList.toggle('on', i === S.activeChar));
+  syncCharTabs();
+}
+function syncCharTabs() {
+  const cards = charCards();
+  $$('#charTabs .chartab').forEach((tab, i) => {
+    const c = cards[i]; if (!c) return;
+    const name = c.querySelector('.c-name').value.trim(), key = c.querySelector('.c-key').value.trim();
+    const ava = c.querySelector('.c-avatar').value.trim();
+    tab.querySelector('.tabtxt b').textContent = name || '未命名角色';
+    tab.querySelector('.tabtxt small').textContent = key || 'key 未填';
+    const issues = charIssues(c);
+    tab.classList.toggle('bad', issues.length > 0);
+    tab.title = issues.length ? '待补：' + issues.join(' / ') : (name || '角色') + ' · 字段完整';
+    const holder = tab.querySelector('.tabava'), img = holder.querySelector('img');
+    if (/^https?:\/\/\S+/.test(ava)) {
+      if (img) { if (img.getAttribute('src') !== ava) img.src = ava; }
+      else holder.innerHTML = '<img src="' + esc(ava) + '" alt="">';
+    } else {
+      const initial = (name || '角').slice(0, 1);
+      if (img || holder.textContent !== initial) holder.textContent = initial;
+    }
+  });
+}
+function switchChar(i) {
+  S.activeChar = i;
+  $$('#charTabs .chartab').forEach((t, j) => t.classList.toggle('on', j === i));
+  charCards().forEach((c, j) => c.classList.toggle('on', j === i));
+}
+function removeCharacter(btn) {
+  const el = btn.closest('.charcard'); if (!el) return;
+  const cards = charCards(), i = cards.indexOf(el);
+  if (!confirm('删除该角色？其章节与已填内容会从模板中移除（COS 上已上传的图片对象不删除）。')) return;
+  el.remove();
+  const left = charCards(); left.forEach((c, j) => c.dataset.i = j);
+  S.activeChar = Math.max(0, Math.min(i, left.length - 1));
+  renderCharTabs(); renderStages(); syncSwitches();
+}
+function addCharacter() {
+  const n = charCards().length;
+  $('#charList').insertAdjacentHTML('beforeend', charCardHTML({}, n));
+  initImageFields();
+  S.activeChar = n;
+  renderCharTabs();
+  syncSwitches(); // 新增卡片也要遵循 Playbook 开关
+  localValidate();
+  const tabs = $('#charTabs'); tabs.scrollLeft = tabs.scrollWidth;
+}
 function addPlaybook(btn) { const c = btn.closest('.charcard'); c.querySelector('.pbList').insertAdjacentHTML('beforeend', pbHTML({}, c.querySelectorAll('.pb').length)); renderStages(); }
 function togglePB() { $('#pbsw').classList.toggle('on'); syncSwitches(); }
 function toggleEA() { $('#easw').classList.toggle('on'); syncSwitches(); }
@@ -353,6 +431,7 @@ function renderEditor(t) {
   setChips('#tagchips', t.tags || []);
   $('#charList').innerHTML = (t.characters || []).map((c, i) => charCardHTML(c, i)).join('');
   initImageFields();
+  S.activeChar = 0; renderCharTabs();
   $$('.imgfield').forEach(f => {
     const u = f.querySelector('.urlinput').value.trim();
     if (/^https?:\/\/\S+/.test(u)) showPreview(f, u, '已保存的 URL'); else hidePreview(f);
@@ -432,7 +511,7 @@ function renderChecks(checks) {
   sum.className = 'vsum' + (bad ? ' bad' : '');
 }
 let _vt;
-function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); syncDirs(); }, 250); }
+function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); syncDirs(); syncCharTabs(); }, 250); }
 
 /* ---------- preview / apply ---------- */
 async function doPreview() {
