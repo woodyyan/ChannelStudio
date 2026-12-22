@@ -142,4 +142,15 @@ assert.throws(() => cos.objectKey('qiqiworld', 'poster', 'jpg'), /COS_KEY_PREFIX
 process.env.COS_KEY_PREFIX = 'stories';
 console.log('OK  规格单一事实源 + 前缀硬校验（桶策略 stories/*）');
 
+// ---- 按环境选 S2S Key ID ----
+process.env.CK_KEY_ID = 'DEV_KEY_ID_FOR_TEST';
+process.env.CK_KEY_ID_PROD = 'PROD_KEY_ID_FOR_TEST';
+const cloudkit = require('../lib/cloudkit');
+assert.equal(cloudkit.keyIdFor('development'), 'DEV_KEY_ID_FOR_TEST');
+assert.equal(cloudkit.keyIdFor('production'), 'PROD_KEY_ID_FOR_TEST');
+assert.notEqual(cloudkit.keyIdFor('development'), cloudkit.keyIdFor('production'));
+delete process.env.CK_KEY_ID_PROD;
+assert.equal(cloudkit.keyIdFor('production'), 'DEV_KEY_ID_FOR_TEST', '未配 prod key 应回落 dev key');
+console.log('OK  按环境选 Key ID：development / production 独立，未配时回落');
+
 console.log('\n全部本地自测通过');

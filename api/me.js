@@ -11,6 +11,7 @@ module.exports = wrap(async (req, res) => {
     container: config.container,
     writeEnvironment: 'development',
     readOnlyEnvironment: 'production',
+    prodKeyIdConfigured: !!process.env.CK_KEY_ID_PROD, // 只回布尔，不回 Key ID 值
     uploadSpec: cos.specPayload(),
     locales: config.locales,
   });
