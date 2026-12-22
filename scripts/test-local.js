@@ -2,7 +2,7 @@
 // 不联网的本地自测：校验规则 + ID 自动关联 + operations 生成 + 可选 Playbook。
 const assert = require('assert');
 const { validateTemplate } = require('../lib/validate');
-const { buildOperations, names, localePackName } = require('../lib/schema');
+const { buildOperations, names, localePackName, characterKeyOf } = require('../lib/schema');
 const sample = require('../examples/midnight_bakery.json');
 
 const vr = validateTemplate(sample);
@@ -31,6 +31,19 @@ const pb = ops.find(o => o.record.recordType === 'CD_Playbook');
 assert.equal(pb.record.fields.CD_characterId.value, n.characters.owner, 'CD_characterId 未自动关联');
 assert.equal(pb.record.fields.CD_keywordsString.value, '说出来了;我承认');
 console.log('OK  外键自动关联 + keywordsString');
+
+// CD_characterKey：按频道独立，模板 id 前缀保证跨语言不碰撞
+const charOps = ops.filter(o => o.record.recordType === 'CD_StoryCharacter');
+assert(charOps.length === 2 && charOps.every(o => o.record.fields.CD_characterKey), '每条角色记录都要写 CD_characterKey');
+assert.equal(charOps[0].record.fields.CD_characterKey.value, characterKeyOf(sample, sample.characters[0]));
+const sameKeyOtherSlug = JSON.parse(JSON.stringify(sample));
+sameKeyOtherSlug.id = 'midnight_bakery_en';
+assert.notEqual(characterKeyOf(sameKeyOtherSlug, sameKeyOtherSlug.characters[0]),
+                characterKeyOf(sample, sample.characters[0]), '不同 slug 的同名角色 key 必须独立');
+const badKey = JSON.parse(JSON.stringify(sample));
+badKey.characters[0].key = 'Bad-Key';
+assert(validateTemplate(badKey).errors.some(e => e.code === 'R24'), 'R24 应拦截非法 key 格式');
+console.log('OK  CD_characterKey 按频道独立推导 + R24 格式校验');
 
 const noPb = JSON.parse(JSON.stringify(sample));
 noPb.playbooksEnabled = false;

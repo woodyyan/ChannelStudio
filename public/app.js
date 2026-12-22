@@ -285,10 +285,10 @@ function charCardHTML(c, i) {
   const pbs = c.playbooks || [];
   return '<div class="charcard" data-i="' + i + '">' +
     '<div class="charhd"><div class="ava">' + esc((c.name || '角').slice(0, 1)) + '</div>' +
-    '<div><b>' + esc(c.name || '新角色') + '</b><br><span class="mono">char_&lt;id&gt;_&lt;key&gt;</span></div><div class="sp"></div>' +
+    '<div><b>' + esc(c.name || '新角色') + '</b><br><span class="mono ckey-preview">CD_characterKey: &lt;id&gt;_&lt;key&gt;</span></div><div class="sp"></div>' +
     '<button class="btn sm" onclick="removeCharacter(this)">删除角色</button></div>' +
     '<div class="form reqmark">' +
-    '<div class="f"><label>key（仅用于 ID）</label><input class="c-key" value="' + esc(c.key || '') + '" placeholder="owner"></div>' +
+    '<div class="f"><label>角色 key（贴纸配置主键）</label><input class="c-key" value="' + esc(c.key || '') + '" placeholder="owner"></div>' +
     '<div class="f"><label>名字 CD_name<span class="req">*</span></label><input class="c-name" value="' + esc(c.name || '') + '"></div>' +
     imageFieldHTML('avatar', c.avatar, 'c-avatar') +
     '<div class="f"><label>是否「我」CD_isUser</label><select class="c-isuser"><option value="0"' + (!c.isUser ? ' selected' : '') + '>否（0）</option><option value="1"' + (c.isUser ? ' selected' : '') + '>是（1）· 恰好一个</option></select></div>' +
@@ -321,7 +321,9 @@ const charCards = () => $$('#charList .charcard');
 function charIssues(c) {
   const ne = s => typeof s === 'string' && s.trim().length > 0;
   const out = [];
-  if (!ne(c.querySelector('.c-key').value)) out.push('key');
+  const cvKey = c.querySelector('.c-key').value.trim();
+  if (!ne(cvKey)) out.push('key');
+  else if (!/^[a-z0-9_]+$/.test(cvKey)) out.push('key 格式（小写字母/数字/下划线）');
   if (!ne(c.querySelector('.c-name').value)) out.push('名字');
   if (!/^https?:\/\/\S+/.test(c.querySelector('.c-avatar').value.trim())) out.push('头像 URL');
   if (!ne(c.querySelector('.c-intro').value)) out.push('介绍');
@@ -349,6 +351,15 @@ function renderCharTabs() {
   cards.forEach((c, i) => c.classList.toggle('on', i === S.activeChar));
   syncCharTabs();
 }
+/* 卡片头预览 CD_characterKey = <模板 id>_<角色 key>，随输入联动 */
+function syncCharacterKeyPreviews() {
+  const id = (val('f_id') || '').trim();
+  $$('#charList .charcard').forEach(c => {
+    const el = c.querySelector('.ckey-preview'); if (!el) return;
+    const key = (c.querySelector('.c-key').value || '').trim();
+    el.textContent = 'CD_characterKey: ' + (id || '<id>') + '_' + (key || '<key>');
+  });
+}
 function syncCharTabs() {
   const cards = charCards();
   $$('#charTabs .chartab').forEach((tab, i) => {
@@ -369,6 +380,7 @@ function syncCharTabs() {
       if (img || holder.textContent !== initial) holder.textContent = initial;
     }
   });
+  syncCharacterKeyPreviews();
 }
 function switchChar(i) {
   S.activeChar = i;
