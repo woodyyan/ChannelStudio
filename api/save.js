@@ -14,11 +14,19 @@ module.exports = wrap(async (req, res) => {
   const vr = validateTemplate(template);
   if (!vr.ok) return json(res, 400, { error: '校验未通过', errors: vr.errors, checks: vr.checks });
   const slug = slugId(template);
+  // 新建 / 导入 / 载入样例后前端没有 sha；若远端同名文件已存在，Contents API 更新必带 blob sha。
+  // 服务端补读一次，避免 GitHub 422 "sha" wasn't supplied；仍以刚读到的 sha 作乐观锁基准。
+  let effectiveSha = sha || null;
+  if (!effectiveSha) {
+    const existing = await gh.getFile('templates/' + slug + '.json');
+    if (existing) effectiveSha = existing.sha;
+  }
   let saved;
   try {
-    saved = await gh.saveTemplate(slug, template, sha || null, actor);
+    saved = await gh.saveTemplate(slug, template, effectiveSha, actor);
   } catch (e) {
-    if (e.status === 409 || e.status === 422) return json(res, 409, { error: '他人已更新该模板（sha 冲突），请刷新后重试', conflict: true });
+    if (e.status === 409 || e.githubStatus === 409 || e.githubStatus === 422)
+      return json(res, 409, { error: '他人已更新该模板（sha 冲突），请刷新后重试', conflict: true });
     throw e;
   }
   if (status === 'draft' || status === 'testing') {
