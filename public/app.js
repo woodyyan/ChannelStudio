@@ -22,6 +22,30 @@ async function api(path, opts = {}) {
   return d;
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.remove('on'), 3200); }
+/// 常驻通知：写入成功/失败专用，不自动消失，手动关闭；支持复制完整文本。
+function notice(kind, msg) {
+  const box = $('#notices'); if (!box) { toast(msg); return; }
+  const el = document.createElement('div');
+  el.className = 'notice ' + (kind === 'error' ? 'notice-error' : 'notice-success');
+  el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  const icon = document.createElement('span'); icon.className = 'notice-icon'; icon.textContent = kind === 'error' ? '✕' : '✓';
+  const text = document.createElement('div'); text.className = 'notice-text'; text.textContent = msg;
+  const copyBtn = document.createElement('button'); copyBtn.className = 'notice-btn'; copyBtn.textContent = '复制';
+  copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(msg); copyBtn.textContent = '已复制'; }
+    catch (e) {
+      const range = document.createRange(); range.selectNodeContents(text);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {}
+      copyBtn.textContent = ok ? '已复制' : '已选中，请手动复制';
+    }
+    setTimeout(() => { copyBtn.textContent = '复制'; }, 2000);
+  };
+  const closeBtn = document.createElement('button'); closeBtn.className = 'notice-btn notice-close'; closeBtn.textContent = '关闭'; closeBtn.setAttribute('aria-label', '关闭通知');
+  closeBtn.onclick = () => el.remove();
+  el.append(icon, text, copyBtn, closeBtn);
+  box.appendChild(el);
+}
 function showLogin() { $('#loginMask').classList.add('on'); }
 function go(n) {
   $$('.screen').forEach(s => s.classList.remove('on'));
@@ -167,19 +191,19 @@ async function finalizeAndApply(slug) {
     toast('已定稿：' + slug + '，正在写入 Development…');
     try {
       const d = await api('/api/apply', { body: { slug } });
-      toast('已写入 Development：' + d.recordCount + ' 条（已定稿可显示）');
+      notice('success', '已写入 Development：' + d.recordCount + ' 条（已定稿可显示）');
     } catch (e) {
-      toast('已定稿，但写入失败：' + e.message + '；请点「写入 Development（定稿）」重试');
+      notice('error', '已定稿，但写入失败：' + e.message + '；请点「写入 Development（定稿）」重试');
     }
     await loadTemplates();
-  } catch (e) { toast('定稿失败：' + e.message); }
+  } catch (e) { notice('error', '定稿失败：' + e.message); }
 }
 async function applyFromWorkbench(slug) {
   try {
     const d = await api('/api/apply', { body: { slug } });
-    toast('已写入 Development：' + d.recordCount + ' 条' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可显示）'));
+    notice('success', '已写入 Development：' + d.recordCount + ' 条' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可显示）'));
     await loadTemplates();
-  } catch (e) { toast('写入失败：' + e.message); }
+  } catch (e) { notice('error', '写入失败：' + e.message); }
 }
 
 /* ---------- sample ---------- */
@@ -602,7 +626,7 @@ async function saveTemplate(status, silent) {
     if (!silent) toast('已保存到 GitHub：' + d.slug + '.json');
     await loadTemplates();
     return true;
-  } catch (e) { toast('保存失败：' + e.message); return false; }
+  } catch (e) { notice('error', '保存失败：' + e.message); return false; }
 }
 function localChecks(t) {
   const bad = {};
@@ -677,9 +701,9 @@ async function doApply() {
   if (!(await saveTemplate(null, true))) return;
   try {
     const d = await api('/api/apply', { body: { slug: S.cur.slug } });
-    toast('已写入 Development：' + d.recordCount + ' 条记录' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可见）'));
+    notice('success', '已写入 Development：' + d.recordCount + ' 条记录' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可见）'));
     await loadTemplates();
-  } catch (e) { toast('写入失败：' + e.message); }
+  } catch (e) { notice('error', '写入失败：' + e.message); }
 }
 
 /* ---------- publish ---------- */

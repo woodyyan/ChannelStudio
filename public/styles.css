@@ -186,3 +186,14 @@ pre{background:var(--dark);color:#E2E8F0;border-radius:9px;padding:13px 15px;fon
 .pipe i.warn{background:var(--amber)}
 .pipe i.live{background:var(--green)}
 .pipe i.todo{background:#E9EDF3}
+
+/* ---- 常驻通知（写入成功/失败，手动关闭）---- */
+.notices{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:10px;width:min(680px,calc(100vw - 32px))}
+.notice{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;border-radius:12px;font-size:13px;font-weight:600;box-shadow:0 12px 32px rgba(15,23,42,.22);border:1px solid}
+.notice-error{background:#FEF2F2;border-color:#FCA5A5;color:#991B1B}
+.notice-success{background:#F0FDF4;border-color:#86EFAC;color:#166534}
+.notice-icon{flex:none;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#fff;margin-top:1px}
+.notice-error .notice-icon{background:#DC2626}.notice-success .notice-icon{background:#16A34A}
+.notice-text{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;max-height:40vh;overflow-y:auto;line-height:1.55;user-select:text}
+.notice-btn{flex:none;border:1px solid currentColor;background:transparent;color:inherit;padding:4px 10px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;opacity:.85}
+.notice-btn:hover{opacity:1;background:rgba(255,255,255,.55)}
