@@ -92,6 +92,7 @@ function visEnv(t, key) {
 function stateBadge(t) {
   const st = t.meta.status || 'draft';
   if (st === 'published') return '<span class="pill p-green">已发布</span>';
+  if (st === 'beta') return '<span class="pill p-purple">测试可见</span>';
   if (st === 'testing') return '<span class="pill p-amber">已定稿 · 写入后可显示</span>';
   return '<span class="pill p-gray">草稿 · 写入后隐藏</span>';
 }
@@ -100,14 +101,15 @@ function visBadge(env, key) {
   if (env.unknown) return '<span class="pill p-gray">未知（读取失败）</span>';
   if (!env.count) return '<span class="pill p-gray">' + (key === 'prod' ? '未发布' : '未写入') + '</span>';
   if (env.visible) return '<span class="pill p-green">可显示（数据层）</span>';
-  return '<span class="pill p-amber">隐藏（草稿）</span>';
+  if (key === 'prod' && env.betaVisible) return '<span class="pill p-purple">测试可见</span>';
+  return '<span class="pill p-amber">' + (key === 'prod' ? '隐藏' : '隐藏（草稿）') + '</span>';
 }
 function envLine(env, t, key) {
   const hasMeta = key === 'prod' ? !!t.meta.lastPublished : !!t.meta.lastApplied;
   const v = t.meta.version || 0;
   let head;
   if (env && env.unknown) head = '读取失败';
-  else if (env && env.count > 0) head = (key === 'prod' ? '已发布' : '已写入') + (hasMeta ? ' v' + v : '') + ' · ' + env.count + ' 条';
+  else if (env && env.count > 0) head = (key === 'prod' ? (env.betaVisible ? '已发布（测试可见）' : '已发布') : '已写入') + (hasMeta ? ' v' + v : '') + ' · ' + env.count + ' 条';
   else head = key === 'prod' ? '未发布' : '未写入';
   if (env && (env.locale || env.regions)) {
     head += '<div class="vis-note">' + esc(env.locale || '—') + (env.regions ? ' · ' + esc(env.regions) : '') + '</div>';
@@ -136,10 +138,12 @@ function primaryAction(t) {
   const dev = visEnv(t, 'dev');
   const devVisible = !!(dev && dev.visible);
   const s = esc(t.slug);
-  if (st === 'published') return { label: '重新发布', act: "goToPublish('" + s + "')" };
+  if (st === 'published') return { label: '重新发布', act: "goToPublish('" + s + "','public')" };
+  if (st === 'beta') return { label: '转为公开', act: "goToPublish('" + s + "','public')",
+    secondary: { label: '重新发布测试版', act: "goToPublish('" + s + "','beta')" } };
   if (st === 'draft') return { label: '定稿并写入 Development', act: "finalizeAndApply('" + s + "')" };
   if (!devVisible) return { label: '写入 Development（定稿）', act: "applyFromWorkbench('" + s + "')" };
-  return { label: '发布到 Production →', act: "goToPublish('" + s + "')" };
+  return { label: '发布为测试可见', act: "goToPublish('" + s + "','beta')" };
 }
 async function loadTemplates() {
   const [d, vis] = await Promise.all([
@@ -175,7 +179,9 @@ async function loadTemplates() {
         '<td>' + envLine(visEnv(t, 'dev'), t, 'dev') + '</td>' +
         '<td>' + envLine(visEnv(t, 'prod'), t, 'prod') + '</td>' +
         '<td>' + pipelineHTML(t) + '</td>' +
-        '<td><button class="btn sm pri" onclick="' + act.act + '">' + act.label + '</button><div class="vis-note">' +
+        '<td><button class="btn sm pri" onclick="' + act.act + '">' + act.label + '</button>' +
+        (act.secondary ? '<div class="vis-note"><button class="btn sm" onclick="' + act.secondary.act + '">' + act.secondary.label + '</button></div>' : '') +
+        '<div class="vis-note">' +
         '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
         '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
     }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>');
@@ -595,18 +601,19 @@ async function openTemplate(slug) {
   renderEditor(d.template);
   if ($('#f_tplStatus')) $('#f_tplStatus').value = d.meta.status === 'draft' ? 'draft' : 'testing';
   syncStatusHint();
-  $('#edStatus').textContent = (d.meta.status === 'draft' ? '草稿' : d.meta.status === 'testing' ? '已定稿' : '已发布') + ' · v' + (d.meta.version || 0);
+  $('#edStatus').textContent = (d.meta.status === 'draft' ? '草稿' : d.meta.status === 'testing' ? '已定稿' : d.meta.status === 'beta' ? '测试可见' : '已发布') + ' · v' + (d.meta.version || 0);
   $('#edSub').textContent = d.template.title + ' · ' + slug + '.json · sha ' + String(d.sha || '').slice(0, 7);
   go(2);
 }
 function currentEditorStatus() { return val('f_tplStatus') || 'draft'; }
 function syncStatusHint() {
-  const isPublished = !!(S.cur.meta && S.cur.meta.status === 'published');
-  const st = isPublished ? 'published' : currentEditorStatus();
+  const cur = S.cur.meta && S.cur.meta.status;
+  const isPublished = cur === 'published' || cur === 'beta';
+  const st = isPublished ? cur : currentEditorStatus();
   const hint = $('#edStateHint');
   if (!hint) return;
   hint.textContent = isPublished
-    ? '已发布模板：保存不会改状态，需重新发布'
+    ? (cur === 'beta' ? '测试可见模板：保存不会改状态，改完重新发布测试版或转为公开' : '已发布模板：保存不会改状态，需重新发布')
     : (st === 'testing'
       ? '下次写入 Development：CD_isDeleted=0，数据层可显示'
       : '下次写入 Development：CD_isDeleted=1，App 列表隐藏');
@@ -615,13 +622,13 @@ async function saveTemplate(status, silent) {
   const t = collectTemplate();
   if (!sampleGuard(t)) return false;
   if (!t.id) { toast('请先填写模板 id'); return false; }
-  // status===null 来自 doApply：只保存模板，不改 meta.status
-  const isPublished = !!(S.cur.meta && S.cur.meta.status === 'published');
+  // status===null 来自 doApply：只保存模板，不改 meta.status；beta 与 published 一样防降级
+  const isPublished = !!(S.cur.meta && (S.cur.meta.status === 'published' || S.cur.meta.status === 'beta'));
   const st = status === undefined ? (isPublished ? null : currentEditorStatus()) : status;
   try {
     const d = await api('/api/save', { body: { template: t, sha: S.cur.sha, status: st || undefined } });
     S.cur = { slug: d.slug, sha: d.sha, meta: { ...(S.cur.meta || {}), status: st || (S.cur.meta || {}).status } };
-    $('#edStatus').textContent = (S.cur.meta.status === 'draft' ? '草稿' : S.cur.meta.status === 'published' ? '已发布' : '已定稿');
+    $('#edStatus').textContent = (S.cur.meta.status === 'draft' ? '草稿' : S.cur.meta.status === 'published' ? '已发布' : S.cur.meta.status === 'beta' ? '测试可见' : '已定稿');
     syncStatusHint();
     if (!silent) toast('已保存到 GitHub：' + d.slug + '.json');
     await loadTemplates();
@@ -707,7 +714,24 @@ async function doApply() {
 }
 
 /* ---------- publish ---------- */
-function goToPublish(slug) { $('#pubSlug').value = slug; go(4); }
+function goToPublish(slug, mode) { $('#pubSlug').value = slug; S.publishMode = mode || null; go(4); }
+function confirmMode() { const r = document.querySelector('input[name="pubMode"]:checked'); return r ? r.value : 'beta'; }
+function syncConfirmMode() {
+  const mode = confirmMode();
+  const label = $('#ckokLabel');
+  if (label) label.innerHTML = mode === 'beta'
+    ? '我已确认该频道已在 <b>Development</b> 环境测试通过，现发布为<b>测试可见</b>（仅开启测试模式的用户可见，普通用户隐藏）。'
+    : '我已确认该频道已在 <b>Development</b> 环境测试通过，现<b>公开</b>发布，<b>所有用户可见</b>。';
+  const warn = $('#betaHashWarn');
+  if (warn) {
+    const show = mode === 'public' && !!(S.status && S.status.betaHashMismatch);
+    warn.style.display = show ? '' : 'none';
+    if (show) warn.textContent = '⚠ Development 内容已变更，与测试版不同，本次公开的不是测过的那一版。建议先重新发布测试版再测一轮。';
+  }
+  const btn = $('#pubbtn');
+  if (btn) btn.textContent = mode === 'beta' ? '确认发布为测试可见' : '确认公开（所有用户可见）';
+  checkConfirm();
+}
 async function loadStatus() {
   const slug = $('#pubSlug').value; if (!slug) return;
   try {
@@ -716,11 +740,14 @@ async function loadStatus() {
     const t = S.templates.find(x => x.slug === slug);
     $('#pubTitle').textContent = (t ? t.title : slug) + ' · ' + slug;
     const devVis = d.devVisible === true ? '可显示（数据层）' : '隐藏 / 待定稿';
-    $('#pubSummary').textContent = '内容语言 ' + (t ? t.locale : 'zh-Hans') + ' · Development ' + d.devCount + ' 条（' + devVis + '） · Production ' + d.prodCount + ' 条 · 差异 ' + d.diff.length + ' 处';
-    $('#pubState').textContent = d.consistent ? '两端一致' : '待发布';
-    $('#pubState').className = 'pill ' + (d.consistent ? 'p-green' : 'p-amber');
+    const realDiff = d.diff.filter(x => !x.expected).length;
+    const betaProd = !!(d.prodEnv && d.prodEnv.betaVisible);
+    $('#pubSummary').textContent = '内容语言 ' + (t ? t.locale : 'zh-Hans') + ' · Development ' + d.devCount + ' 条（' + devVis + '） · Production ' + d.prodCount + ' 条' +
+      (betaProd ? '（测试可见）' : '') + ' · 差异 ' + realDiff + ' 处' + (d.diff.length > realDiff ? '（另有 ' + (d.diff.length - realDiff) + ' 处预期差异：测试隐藏）' : '');
+    $('#pubState').textContent = d.consistent ? (betaProd ? '测试可见 · 两端一致' : '两端一致') : '待发布';
+    $('#pubState').className = 'pill ' + (d.consistent ? (betaProd ? 'p-purple' : 'p-green') : 'p-amber');
     $('#diffList').innerHTML = d.diff.length ? d.diff.map(x =>
-      '<div class="diffrow ' + (x.kind === '新增' ? 'add' : 'mod') + '"><div class="t"><span class="pill ' + (x.kind === '新增' ? 'p-green' : 'p-amber') + '">' + x.kind + '</span> ' + esc(x.recordName) + '</div>' +
+      '<div class="diffrow ' + (x.kind === '新增' ? 'add' : 'mod') + '"><div class="t"><span class="pill ' + (x.expected ? 'p-purple' : x.kind === '新增' ? 'p-green' : 'p-amber') + '">' + x.kind + '</span> ' + esc(x.recordName) + '</div>' +
       '<div class="d">' + esc(x.field) + ' · dev: ' + esc(x.dev) + ' / prod: ' + esc(x.prod) + '</div></div>').join('')
       : '<div class="diffrow lock"><div class="t">两端一致，无差异</div><div class="d">无需发布</div></div>';
   } catch (e) { notice('error', '读取状态失败：' + e.message); }
@@ -735,7 +762,13 @@ function openConfirm() {
         : (S.status && S.status.devVisible === false ? '<span class="pill p-amber">隐藏（草稿）· 请先定稿并写入 Development</span>'
           : '<span class="pill p-gray">未知 · 请刷新 diff</span>')) + '</td></tr>' +
     '<tr><td style="padding:7px 0;border:0">数据来源</td><td style="padding:7px 0;border:0">服务端从 Development 回读</td></tr>';
+  // 模式预选：入口按钮带 mode 时用入口的；否则默认 beta，已公开的默认 public 防误隐藏线上频道。
+  const t = S.templates.find(x => x.slug === slug);
+  const st = (t && t.meta.status) || (S.status && S.status.metaStatus) || 'testing';
+  const mode = S.publishMode || (st === 'published' ? 'public' : 'beta');
+  document.querySelectorAll('input[name="pubMode"]').forEach(r => { r.checked = r.value === mode; });
   $('#ckok').checked = false; $('#ckslug').value = ''; $('#pubbtn').disabled = true;
+  syncConfirmMode();
   $('#confirmMask').classList.add('on');
 }
 function closeConfirm() { $('#confirmMask').classList.remove('on'); }
@@ -745,10 +778,14 @@ function checkConfirm() {
 }
 async function doPublish() {
   const slug = $('#pubSlug').value;
+  const mode = confirmMode();
   try {
-    const c = await api('/api/confirm', { body: { slug, checked: $('#ckok').checked, typedSlug: $('#ckslug').value.trim() } });
-    const d = await api('/api/publish', { body: { slug, token: c.token } });
-    closeConfirm(); notice('success', '发布完成：' + d.recordCount + ' 条记录，' + (d.consistent ? '两端一致' : '存在差异，请查看看板'));
+    const c = await api('/api/confirm', { body: { slug, checked: $('#ckok').checked, typedSlug: $('#ckslug').value.trim(), mode } });
+    const d = await api('/api/publish', { body: { slug, token: c.token, mode } });
+    closeConfirm();
+    notice('success', (mode === 'beta' ? '已发布为测试可见' : '已公开（所有用户可见）') + '：' + d.recordCount + ' 条记录，' +
+      (d.consistent ? '两端一致' : '存在差异，请查看看板') + (d.warning ? '。⚠ ' + d.warning : ''));
+    S.publishMode = null;
     await loadStatus(); await loadTemplates();
   } catch (e) { notice('error', '发布失败：' + e.message); }
 }
