@@ -173,3 +173,16 @@ pre{background:var(--dark);color:#E2E8F0;border-radius:9px;padding:13px 15px;fon
 .preview.imgerr .pverr{display:inline}
 @media(max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}.edgrid{grid-template-columns:1fr}.valid{position:static}}
 @media(max-width:760px){.side{display:none}main{margin-left:0;padding:76px 16px 70px}.kpis{grid-template-columns:repeat(2,1fr)}.form,.diffgrid{grid-template-columns:1fr}}
+
+/* ---- 工作台：三层事实 / 四段流水线 / 编辑器状态控件 ---- */
+.vis-note{font-size:10.8px;color:var(--muted);margin-top:5px;line-height:1.5}
+.hint{font-size:10.8px;color:var(--faint)}
+.statusctl{display:flex;align-items:center;gap:7px}
+.statusctl label{font-size:11.5px;font-weight:700;color:var(--ink2);white-space:nowrap}
+.statusctl select{width:205px}
+.pipe{display:flex;gap:3px;margin-top:8px;min-width:100px}
+.pipe i{display:block;height:6px;flex:1;border-radius:3px;background:#E9EDF3}
+.pipe i.done{background:var(--blue)}
+.pipe i.warn{background:var(--amber)}
+.pipe i.live{background:var(--green)}
+.pipe i.todo{background:#E9EDF3}

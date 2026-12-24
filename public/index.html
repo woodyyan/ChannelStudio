@@ -32,24 +32,32 @@
   <main>
     <!-- 1 工作台 -->
     <section class="screen on" id="s1">
-      <div class="ph"><div><h1>工作台</h1><p>单份 JSON 模板 · Development 唯一真源 · Production 只读镜像</p></div>
+      <div class="ph"><div><h1>工作台</h1><p>模板保存在 GitHub · 写入 Development · 发布 Production，逐层可见</p></div>
         <div class="sp"></div>
         <button class="btn" onclick="importJSON()">导入 JSON</button>
         <button class="btn" onclick="exportJSON()">导出 JSON</button>
         <button class="btn pri" onclick="newTemplate()">+ 新建模板</button></div>
       <div class="kpis" id="kpis"></div>
+      <div class="callout warn" id="visNotice" style="display:none"></div>
       <div class="card"><table id="tplTable"></table></div>
-      <div class="callout"><b>规则：</b>所有编辑只作用于 Development；Production 没有任何字段级编辑入口。草稿以 <code>CD_isDeleted=1</code> 写入，App 列表不可见；定稿后改为 0，再经发布中心二次确认复制到 Production。</div>
+      <div class="callout"><b>四阶段流水线：</b>① 保存模板到 GitHub → ② 写入 Development（草稿 <code>CD_isDeleted=1</code>，App 列表隐藏）→ ③ 定稿并重写（<code>CD_isDeleted=0</code>，数据层可显示）→ ④ 发布中心二次确认复制到 Production。Production 没有任何字段级编辑入口。</div>
+      <div class="callout warn"><b>边界：</b>「可显示（数据层）」只表示 <code>CD_Story</code> 与 <code>CD_StoryLocalePack</code> 均已定稿；某台设备是否真的显示，还取决于 App 的内容语言（现为 UI 语言优先）与该频道的 <code>CD_locale / CD_regions</code>。存量 UUID recordName 频道不属于工作室模板，显示「— · 非工作室模板」，不计入可见性 KPI。</div>
     </section>
 
     <!-- 2 编辑器 -->
     <section class="screen" id="s2">
       <div class="ph"><div><h1>模板编辑器 <span class="pill p-amber" id="edStatus">未加载</span></h1>
-        <p id="edSub">从工作台选择模板，或新建</p></div><div class="sp"></div>
+        <p id="edSub">从工作台选择模板，或新建</p>
+        <div class="hint" id="edStateHint"></div></div><div class="sp"></div>
+        <div class="statusctl"><label for="f_tplStatus">内容状态</label>
+          <select id="f_tplStatus" onchange="syncStatusHint()">
+            <option value="draft">草稿 · 写入后隐藏</option>
+            <option value="testing">已定稿 · 写入后可显示</option>
+          </select></div>
         <button class="btn" onclick="loadSample()">载入样例：琪琪的世界</button>
-        <button class="btn" onclick="saveTemplate('draft')">保存草稿</button>
-        <button class="btn" onclick="saveTemplate('testing')">保存并定稿</button>
+        <button class="btn" onclick="saveTemplate()">保存模板</button>
         <button class="btn pri" onclick="doPreview()">校验并预览 →</button></div>
+      <div class="callout"><b>状态说明：</b>「草稿」写入 Development 后 <code>CD_isDeleted=1</code>，App 列表隐藏；「已定稿」写入后为 0，数据层可显示。「保存模板」只写 GitHub 模板与状态，要让 App 可显示还需点「写入 Development」，或直接在工作台行内点「定稿并写入 Development」。</div>
       <div class="callout warn" id="sampleBanner" style="display:none;margin-bottom:16px"><b>样例：琪琪的世界</b> · 由 App 既有剧本转写，供参考写法。图片 URL 为占位地址，部分章节关键词为补位示例。<b>请先修改模板 id 与图片 URL 再保存</b>；<code>qiqi_world_reference</code> 禁止保存 / 写入 Development。</div>
       <div class="edgrid"><div>
         <div class="card pad" style="margin-bottom:16px">
@@ -165,7 +173,7 @@
   <div class="mf"><button class="btn pri" onclick="doLogin()">登录</button></div></div></div>
 
 <!-- publish confirm -->
-<div class="mask" id="confirmMask"><div class="modal"><div class="mh"><h2>二次确认 · 发布到 Production</h2><p>此操作会把 Development 的内容复制到线上环境，App Store / TestFlight 用户将可见。</p></div>
+<div class="mask" id="confirmMask"><div class="modal"><div class="mh"><h2>二次确认 · 发布到 Production</h2><p>此操作会把 Development 的内容复制到线上环境，App Store / TestFlight 用户将可见。仅在 Development「可显示（数据层）」时允许确认发布。</p></div>
   <div class="mb"><div class="flowline"><div class="box dev">Development<br><span style="font-weight:400;font-size:10.5px">源 · 已测试</span></div>
     <div class="arw">→</div><div class="box prod">Production<br><span style="font-weight:400;font-size:10.5px">目标 · 只读镜像</span></div></div>
     <table style="margin-bottom:16px" id="confirmInfo"></table>

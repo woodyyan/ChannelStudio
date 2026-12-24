@@ -166,4 +166,38 @@ delete process.env.CK_KEY_ID_PROD;
 assert.equal(cloudkit.keyIdFor('production'), 'DEV_KEY_ID_FOR_TEST', '未配 prod key 应回落 dev key');
 console.log('OK  按环境选 Key ID：development / production 独立，未配时回落');
 
+// ---- 环境可见性纯函数（不联网）----
+const { slugOfRecord, slugFromCharacterId, summarizeRecords } = require('../lib/visibility');
+const rec = (recordType, recordName, fields) => ({ recordType, recordName, fields });
+const fv = v => ({ value: v });
+const aStory = (deleted, extra) => rec('CD_Story', 'story_alice_wonderland', Object.assign({ CD_isDeleted: fv(deleted) }, extra || {}));
+const aPack = deleted => rec('CD_StoryLocalePack', 'loc_alice_wonderland_en-US',
+  { CD_storyId: fv('story_alice_wonderland'), CD_isDeleted: fv(deleted), CD_locale: fv('en-US'), CD_regions: fv('') });
+
+assert.equal(slugOfRecord(aStory(0), 'CD_Story'), 'alice_wonderland');
+assert.equal(slugOfRecord(aPack(0), 'CD_StoryLocalePack'), 'alice_wonderland');
+assert.equal(slugOfRecord(rec('CD_StoryLocalePack', 'loc_midnight_bakery_en_en-US', {}), 'CD_StoryLocalePack'), 'midnight_bakery_en');
+assert.equal(slugOfRecord(rec('CD_Story', '8F3C1A2E-0000-0000-0000-000000000000', {}), 'CD_Story'), null,
+  '存量 UUID recordName 频道不得误归到模板');
+assert.equal(slugFromCharacterId(rec('CD_Playbook', 'pb_alice_wonderland_en_alice_s1',
+  { CD_characterId: fv('char_alice_wonderland_en_alice') }), ['alice_wonderland', 'alice_wonderland_en']), 'alice_wonderland_en');
+assert.equal(slugFromCharacterId(rec('CD_Playbook', 'pb_x', { CD_characterId: fv('char_unknown_key') }), ['alice_wonderland']), null);
+assert.equal(summarizeRecords([{ ...rec('CD_Playbook', 'pb_alice_wonderland_alice_s1', {}), _slug: 'alice_wonderland' }],
+  'alice_wonderland').count, 1, '_slug 预置记录应被计入');
+console.log('OK  可见性归组：CD_storyId 优先 / loc_<slug>_<locale> 回退 / Playbook 最长前缀 / UUID 不误判');
+
+const hidden = summarizeRecords([aStory(1), aPack(1)], 'alice_wonderland');
+assert.equal(hidden.count, 2);
+assert.equal(hidden.storyHidden, true); assert.equal(hidden.packHidden, true);
+assert.equal(hidden.visible, false); assert.equal(hidden.locale, 'en-US');
+const visible = summarizeRecords([aStory(0), aPack(0)], 'alice_wonderland');
+assert.equal(visible.visible, true);
+assert.equal(summarizeRecords([aStory(0), aPack(1)], 'alice_wonderland').visible, false, '语言包仍隐藏不得判可见');
+assert.equal(summarizeRecords([aStory(1), aPack(0)], 'alice_wonderland').visible, false, 'Story 仍隐藏不得判可见');
+assert.equal(summarizeRecords([aStory(0)], 'alice_wonderland').visible, false, '缺语言包不得判可见');
+assert.equal(summarizeRecords([], 'alice_wonderland').count, 0);
+const partial = summarizeRecords([aStory(0), aPack(0)], 'alice_wonderland', true);
+assert.equal(partial.unknown, true); assert.equal(partial.visible, false, '查询失败不得误判可显示');
+console.log('OK  双记录可见性判定 / 缺记录 / partial 降级');
+
 console.log('\n全部本地自测通过');
