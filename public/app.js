@@ -382,6 +382,8 @@ function charCardHTML(c, i) {
     '<div class="f"><label>名字 CD_name<span class="req">*</span></label><input class="c-name" value="' + esc(c.name || '') + '"></div>' +
     imageFieldHTML('avatar', c.avatar, 'c-avatar') +
     '<div class="f"><label>是否「我」CD_isUser</label><select class="c-isuser"><option value="0"' + (!c.isUser ? ' selected' : '') + '>否（0）</option><option value="1"' + (c.isUser ? ' selected' : '') + '>是（1）· 恰好一个</option></select></div>' +
+    '<div class="f"><label>是否已删除 CD_isDeleted</label><select class="c-isdeleted"><option value="0"' + (c.isDeleted !== true ? ' selected' : '') + '>否（0）· 正常显示</option><option value="1"' + (c.isDeleted === true ? ' selected' : '') + '>是（1）· App 隐藏该角色</option></select></div>' +
+    '<div class="f"><label>是否时效敏感 CD_isTimeSensitive</label><select class="c-istimesensitive"><option value="1"' + (c.isTimeSensitive !== false ? ' selected' : '') + '>是（1）· 内容与时事相关</option><option value="0"' + (c.isTimeSensitive === false ? ' selected' : '') + '>否（0）· 与时事无关</option></select></div>' +
     '<div class="f full"><label>角色介绍 CD_intro<span class="req">*</span></label><input class="c-intro" value="' + esc(c.intro || '') + '"></div>' +
     '<div class="f full"><label>角色提示词 CD_systemPrompt<span class="req">*</span></label><textarea class="c-prompt">' + esc(c.systemPrompt || '') + '</textarea></div>' +
     '</div><div class="pbList">' + pbs.map((p, j) => pbHTML(p, j)).join('') + '</div>' +
@@ -457,7 +459,7 @@ function syncCharTabs() {
     const name = c.querySelector('.c-name').value.trim(), key = c.querySelector('.c-key').value.trim();
     const ava = c.querySelector('.c-avatar').value.trim();
     tab.querySelector('.tabtxt b').textContent = name || '未命名角色';
-    tab.querySelector('.tabtxt small').textContent = key || 'key 未填';
+    tab.querySelector('.tabtxt small').textContent = (key || 'key 未填') + (c.querySelector('.c-isdeleted').value === '1' ? ' · 已删除' : '');
     const issues = charIssues(c);
     tab.classList.toggle('bad', issues.length > 0);
     tab.title = issues.length ? '待补：' + issues.join(' / ') : (name || '角色') + ' · 字段完整';
@@ -519,6 +521,8 @@ function collectTemplate() {
       avatar: c.querySelector('.c-avatar').value.trim(), intro: c.querySelector('.c-intro').value,
       systemPrompt: c.querySelector('.c-prompt').value,
       isUser: c.querySelector('.c-isuser').value === '1',
+      isDeleted: c.querySelector('.c-isdeleted').value === '1',
+      isTimeSensitive: c.querySelector('.c-istimesensitive').value === '1',
       playbooks: pbOn ? Array.from(c.querySelectorAll('.pb')).map((p, j) => ({
         stage: j + 1, storyline: p.querySelector('.p-line').value,
         storylinePrompt: p.querySelector('.p-prompt').value,
@@ -606,7 +610,7 @@ function localChecks(t) {
   const url = s => typeof s === 'string' && /^https?:\/\/\S+/.test(s.trim());
   const ne = s => typeof s === 'string' && s.trim().length > 0;
   ok('R1', /^[a-z0-9_]+$/.test(t.id || '') && ne(t.title) && ne(t.intro));
-  ok('R2', (t.characters || []).filter(c => c.isUser).length === 1 && (t.characters || []).length > 0);
+  ok('R2', (t.characters || []).filter(c => c.isUser && !c.isDeleted).length === 1 && (t.characters || []).filter(c => c.isUser).length === 1 && (t.characters || []).length > 0);
   const names = new Set(), keys = new Set(); let dup = false, req = true;
   (t.characters || []).forEach(c => {
     if (names.has(c.name) || keys.has(c.key) || !ne(c.key) || !ne(c.name)) dup = true;

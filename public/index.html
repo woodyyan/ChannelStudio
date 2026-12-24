@@ -95,7 +95,7 @@
             <button class="btn sm" onclick="addCharacter()">+ 添加角色</button></div>
           <div class="chartabs" id="charTabs"></div>
           <div id="charList"></div>
-          <div class="callout" style="margin-bottom:0">用上方 tab 切换角色，一次只编辑一个；tab 显示头像缩略图，<b>红点</b>表示该角色有必填未补（含头像 URL）。恰好 1 个角色需勾选「我」（<code>CD_isUser=1</code>），否则 App 无法发言。<code>CD_storyId</code> 由服务端自动关联。角色 <code>key</code> 会与模板 id 组合成 <code>CD_characterKey = &lt;id&gt;_&lt;key&gt;</code>，作为贴纸配置主键；不同语言 / 频道模板的角色 key 天然独立，可分别调整提示词与贴纸频率。</div>
+          <div class="callout" style="margin-bottom:0">用上方 tab 切换角色，一次只编辑一个；tab 显示头像缩略图，<b>红点</b>表示该角色有必填未补（含头像 URL）。恰好 1 个角色需勾选「我」（<code>CD_isUser=1</code>），否则 App 无法发言。每个角色可单独设置「是否已删除」（<code>CD_isDeleted</code>，=1 时 App 隐藏该角色；草稿期整频道隐藏优先，定稿后按角色设置生效；「我」不能标记已删除）与「是否时效敏感」（<code>CD_isTimeSensitive</code>，内容与时事相关选「是」，模板未填时默认按 1 写入）。<code>CD_storyId</code> 由服务端自动关联。角色 <code>key</code> 会与模板 id 组合成 <code>CD_characterKey = &lt;id&gt;_&lt;key&gt;</code>，作为贴纸配置主键；不同语言 / 频道模板的角色 key 天然独立，可分别调整提示词与贴纸频率。</div>
         </div>
 
         <div class="card pad" style="margin-bottom:16px">
