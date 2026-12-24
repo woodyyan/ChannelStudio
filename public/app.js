@@ -120,7 +120,7 @@ function primaryAction(t) {
 async function loadTemplates() {
   const [d, vis] = await Promise.all([
     api('/api/templates'),
-    api('/api/visibility').catch(e => { console.warn('[visibility] ' + e.message); return { items: {}, partial: true }; }),
+    api('/api/templates?view=visibility').catch(e => { console.warn('[visibility] ' + e.message); return { items: {}, partial: true }; }),
   ]);
   S.templates = d.templates || [];
   S.visibility = vis.items || {};
