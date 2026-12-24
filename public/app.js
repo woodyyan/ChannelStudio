@@ -723,7 +723,7 @@ async function loadStatus() {
       '<div class="diffrow ' + (x.kind === '新增' ? 'add' : 'mod') + '"><div class="t"><span class="pill ' + (x.kind === '新增' ? 'p-green' : 'p-amber') + '">' + x.kind + '</span> ' + esc(x.recordName) + '</div>' +
       '<div class="d">' + esc(x.field) + ' · dev: ' + esc(x.dev) + ' / prod: ' + esc(x.prod) + '</div></div>').join('')
       : '<div class="diffrow lock"><div class="t">两端一致，无差异</div><div class="d">无需发布</div></div>';
-  } catch (e) { toast('读取状态失败：' + e.message); }
+  } catch (e) { notice('error', '读取状态失败：' + e.message); }
 }
 function openConfirm() {
   const slug = $('#pubSlug').value; if (!slug) { toast('请先选择模板'); return; }
@@ -748,9 +748,9 @@ async function doPublish() {
   try {
     const c = await api('/api/confirm', { body: { slug, checked: $('#ckok').checked, typedSlug: $('#ckslug').value.trim() } });
     const d = await api('/api/publish', { body: { slug, token: c.token } });
-    closeConfirm(); toast('发布完成：' + d.recordCount + ' 条记录，' + (d.consistent ? '两端一致' : '存在差异，请查看看板'));
+    closeConfirm(); notice('success', '发布完成：' + d.recordCount + ' 条记录，' + (d.consistent ? '两端一致' : '存在差异，请查看看板'));
     await loadStatus(); await loadTemplates();
-  } catch (e) { toast('发布失败：' + e.message); }
+  } catch (e) { notice('error', '发布失败：' + e.message); }
 }
 
 /* ---------- dashboard ---------- */
