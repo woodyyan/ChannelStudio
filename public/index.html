@@ -32,7 +32,6 @@
       <div class="ph"><div><h1>工作台</h1><p>模板保存在 GitHub · 写入 Development · 发布 Production，逐层可见</p></div>
         <div class="sp"></div>
         <button class="btn" onclick="importJSON()">导入 JSON</button>
-        <button class="btn" onclick="exportJSON()">导出 JSON</button>
         <button class="btn pri" onclick="newTemplate()">+ 新建模板</button></div>
       <div class="kpis" id="kpis"></div>
       <div class="callout warn" id="visNotice" style="display:none"></div>
@@ -58,6 +57,7 @@
             <option value="draft">草稿 · 写入后隐藏</option>
             <option value="testing">已定稿 · 写入后可显示</option>
           </select></div>
+        <button class="btn" onclick="importJSONToEditor()">导入 JSON</button>
         <button class="btn" onclick="loadSample()">载入样例：琪琪的世界</button>
         <button class="btn" onclick="saveTemplate()">保存模板</button>
         <button class="btn pri" onclick="doPreview()">校验并预览 →</button></div>

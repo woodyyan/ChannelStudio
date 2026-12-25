@@ -957,13 +957,40 @@ async function loadDashboard() {
 }
 
 /* ---------- import / export + global events ---------- */
-function importJSON() { $('#fileInput').click(); }
+let _importMode = 'workbench';
+function importJSON() { _importMode = 'workbench'; $('#fileInput').click(); }
+function importJSONToEditor() { _importMode = 'editor'; $('#fileInput').click(); }
+// 编辑页导入：只允许与当前 slug 相同的剧本；JSON 中已有的字段覆盖当前内容，未提供的字段保留。
+// 不重置 S.cur / 状态、不 markClean，导入后按脏状态走正常保存流程。
+function importIntoEditor(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) { toast('导入失败：JSON 顶层必须是剧本对象'); return; }
+  const importedId = String(data.id != null ? data.id : (data.slug != null ? data.slug : '')).trim();
+  const currentSlug = String(S.cur.slug || val('f_id') || '').trim();
+  if (!importedId) { toast('导入失败：JSON 缺少模板 id（slug），无法确认与当前剧本一致'); return; }
+  if (currentSlug && importedId !== currentSlug) {
+    toast('导入失败：JSON 的 slug「' + importedId + '」与当前剧本「' + currentSlug + '」不一致，已禁止导入');
+    return;
+  }
+  if (('characters' in data && !Array.isArray(data.characters)) || ('tags' in data && !Array.isArray(data.tags)) ||
+      ('eventAgent' in data && data.eventAgent !== null && typeof data.eventAgent !== 'object')) {
+    toast('导入失败：characters / tags 必须是数组，eventAgent 必须是对象');
+    return;
+  }
+  const merged = { ...collectTemplate(), ...data, id: currentSlug || importedId };
+  delete merged.slug;
+  renderEditor(merged);
+  renderWsBar(); renderGuides(); localValidate();
+  toast(isDirty() ? '已导入并覆盖已有字段，尚未保存，请检查后点「保存模板」' : '已导入，内容与已保存版本一致');
+}
 $('#fileInput').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   const r = new FileReader();
   r.onload = () => {
-    try { S.cur = { slug: null, sha: null, meta: { status: 'draft' } }; renderEditor(JSON.parse(r.result)); markClean(); go(2, { force: true }); toast('已导入，请检查后保存'); }
-    catch (err) { toast('JSON 解析失败：' + err.message); }
+    let data;
+    try { data = JSON.parse(r.result); }
+    catch (err) { toast('JSON 解析失败：' + err.message); return; }
+    if (_importMode === 'editor') { importIntoEditor(data); return; }
+    S.cur = { slug: null, sha: null, meta: { status: 'draft' } }; renderEditor(data); markClean(); go(2, { force: true }); toast('已导入，请检查后保存');
   };
   r.readAsText(f); e.target.value = '';
 });
@@ -979,11 +1006,6 @@ async function exportTemplate(slug) {
     downloadJSON(d.template, slug);
     toast('已导出：' + slug + '.json');
   } catch (e) { toast('导出失败：' + e.message); }
-}
-function exportJSON() {
-  if ($('#s2').classList.contains('on')) { const t = collectTemplate(); downloadJSON(t, t.id); return; }
-  if (S.cur.slug) { exportTemplate(S.cur.slug); return; }
-  toast('请在模板行点「导出」，或进入编辑器后导出');
 }
 document.addEventListener('input', localValidate);
 document.addEventListener('change', localValidate);
