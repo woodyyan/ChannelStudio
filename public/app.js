@@ -960,8 +960,53 @@ async function loadDashboard() {
 let _importMode = 'workbench';
 function importJSON() { _importMode = 'workbench'; $('#fileInput').click(); }
 function importJSONToEditor() { _importMode = 'editor'; $('#fileInput').click(); }
-// 编辑页导入：只允许与当前 slug 相同的剧本；JSON 中已有的字段覆盖当前内容，未提供的字段保留。
+// 编辑页导入：只允许与当前 slug 相同的剧本；只覆盖有值的字段，空值保留原有内容。
+// 空值 = undefined / null / 空白字符串 / 空数组 / 全为空值的对象（如头像 URL 为 "" 不清空已有头像）。
+// false、0 是有值，正常覆盖。对象深度合并；对象数组按 key/id/stage/name 匹配逐项合并，
+// 未匹配的导入项追加、现有项保留（删除角色/章节请在编辑页操作，导入不做删除）；
+// 字符串数组（tags / keywords / regions）有值时整体覆盖，空数组保留原有。
 // 不重置 S.cur / 状态、不 markClean，导入后按脏状态走正常保存流程。
+const _isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+function _isEmptyImportValue(v) {
+  if (v === undefined || v === null) return true;
+  if (typeof v === 'string') return v.trim() === '';
+  if (Array.isArray(v)) return v.length === 0 || v.every(_isEmptyImportValue);
+  if (_isPlainObj(v)) return Object.values(v).every(_isEmptyImportValue);
+  return false;
+}
+function _mergeImportValue(cur, imp) {
+  if (_isEmptyImportValue(imp)) return cur;
+  if (_isPlainObj(cur) && _isPlainObj(imp)) {
+    const out = { ...cur };
+    for (const k of Object.keys(imp)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = _mergeImportValue(cur[k], imp[k]);
+    }
+    return out;
+  }
+  if (Array.isArray(cur) && Array.isArray(imp) && imp.some(_isPlainObj)) {
+    const out = cur.slice();
+    const used = new Set();
+    const identity = item => {
+      if (!_isPlainObj(item)) return null;
+      for (const f of ['key', 'id', 'stage', 'name']) {
+        if (!_isEmptyImportValue(item[f])) return [f, String(item[f]).trim()];
+      }
+      return null;
+    };
+    imp.forEach((item, i) => {
+      const id = identity(item);
+      let idx = -1;
+      if (id) idx = out.findIndex((c, j) => !used.has(j) && _isPlainObj(c) &&
+        !_isEmptyImportValue(c[id[0]]) && String(c[id[0]]).trim() === id[1]);
+      else if (_isPlainObj(item) && i < out.length && _isPlainObj(out[i]) && !used.has(i)) idx = i;
+      if (idx >= 0) { used.add(idx); out[idx] = _mergeImportValue(out[idx], item); }
+      else if (!_isEmptyImportValue(item)) out.push(item);
+    });
+    return out;
+  }
+  return imp;
+}
 function importIntoEditor(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) { toast('导入失败：JSON 顶层必须是剧本对象'); return; }
   const importedId = String(data.id != null ? data.id : (data.slug != null ? data.slug : '')).trim();
@@ -976,7 +1021,7 @@ function importIntoEditor(data) {
     toast('导入失败：characters / tags 必须是数组，eventAgent 必须是对象');
     return;
   }
-  const merged = { ...collectTemplate(), ...data, id: currentSlug || importedId };
+  const merged = { ..._mergeImportValue(collectTemplate(), data), id: currentSlug || importedId };
   delete merged.slug;
   renderEditor(merged);
   renderWsBar(); renderGuides(); localValidate();
