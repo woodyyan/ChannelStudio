@@ -987,19 +987,22 @@ function _mergeImportValue(cur, imp) {
   if (Array.isArray(cur) && Array.isArray(imp) && imp.some(_isPlainObj)) {
     const out = cur.slice();
     const used = new Set();
-    const identity = item => {
-      if (!_isPlainObj(item)) return null;
+    // 依次按 key / id / stage / name 匹配：key 对不上时回退 name，避免同名角色被当新角色追加、
+    // 原角色（含头像）看似丢失。比较忽略大小写与首尾空白。
+    const findMatch = item => {
+      if (!_isPlainObj(item)) return -1;
       for (const f of ['key', 'id', 'stage', 'name']) {
-        if (!_isEmptyImportValue(item[f])) return [f, String(item[f]).trim()];
+        if (_isEmptyImportValue(item[f])) continue;
+        const want = String(item[f]).trim().toLowerCase();
+        const idx = out.findIndex((c, j) => !used.has(j) && _isPlainObj(c) &&
+          !_isEmptyImportValue(c[f]) && String(c[f]).trim().toLowerCase() === want);
+        if (idx >= 0) return idx;
       }
-      return null;
+      return -1;
     };
     imp.forEach((item, i) => {
-      const id = identity(item);
-      let idx = -1;
-      if (id) idx = out.findIndex((c, j) => !used.has(j) && _isPlainObj(c) &&
-        !_isEmptyImportValue(c[id[0]]) && String(c[id[0]]).trim() === id[1]);
-      else if (_isPlainObj(item) && i < out.length && _isPlainObj(out[i]) && !used.has(i)) idx = i;
+      let idx = findMatch(item);
+      if (idx < 0 && _isPlainObj(item) && i < out.length && _isPlainObj(out[i]) && !used.has(i)) idx = i;
       if (idx >= 0) { used.add(idx); out[idx] = _mergeImportValue(out[idx], item); }
       else if (!_isEmptyImportValue(item)) out.push(item);
     });
@@ -1035,6 +1038,13 @@ $('#fileInput').addEventListener('change', e => {
     try { data = JSON.parse(r.result); }
     catch (err) { toast('JSON 解析失败：' + err.message); return; }
     if (_importMode === 'editor') { importIntoEditor(data); return; }
+    // 工作台导入：若 slug 与已有剧本相同，按编辑页规则合并（空值保留已有头像/封面），
+    // 不整体替换、不重置为草稿，避免误用工作台入口把已有字段清空。
+    const importedId = String((data && (data.id != null ? data.id : data.slug)) || '').trim();
+    if (importedId && S.templates.some(t => t.slug === importedId)) {
+      openTemplate(importedId, 'edit').then(ok => { if (ok) importIntoEditor(data); });
+      return;
+    }
     S.cur = { slug: null, sha: null, meta: { status: 'draft' } }; renderEditor(data); markClean(); go(2, { force: true }); toast('已导入，请检查后保存');
   };
   r.readAsText(f); e.target.value = '';
