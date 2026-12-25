@@ -21,10 +21,7 @@
   <aside class="side">
     <div class="grp">工作区</div>
     <div class="navi on" data-go="1"><span class="ic">▦</span>工作台 / 模板<span class="cnt" id="cntTpl">0</span></div>
-    <div class="navi" data-go="2"><span class="ic">✎</span>模板编辑器</div>
-    <div class="navi" data-go="3"><span class="ic">◇</span>校验与写入预览</div>
     <div class="grp" style="margin-top:18px">发布与治理</div>
-    <div class="navi" data-go="4"><span class="ic">⇧</span>发布中心</div>
     <div class="navi" data-go="5"><span class="ic">◉</span>一致性看板 / 日志</div>
     <div class="foot"><b id="containerName">iCloud.…</b><br>私钥仅存服务端 · 创作者不接触<br>App 工程零改动 · 状态层 GitHub</div>
   </aside>
@@ -40,13 +37,20 @@
       <div class="kpis" id="kpis"></div>
       <div class="callout warn" id="visNotice" style="display:none"></div>
       <div class="card"><table id="tplTable"></table></div>
-      <div class="callout"><b>四阶段流水线：</b>① 保存模板到 GitHub → ② 写入 Development（草稿 <code>CD_isDeleted=1</code>，App 列表隐藏）→ ③ 定稿并重写（<code>CD_isDeleted=0</code>，数据层可显示）→ ④ 发布中心二次确认复制到 Production。Production 没有任何字段级编辑入口。</div>
+      <div class="callout"><b>四阶段流水线：</b>① 保存模板到 GitHub → ② 写入 Development（草稿 <code>CD_isDeleted=1</code>，App 列表隐藏）→ ③ 定稿并重写（<code>CD_isDeleted=0</code>，数据层可显示）→ ④ 发布阶段二次确认复制到 Production。Production 没有任何字段级编辑入口。</div>
       <div class="callout warn"><b>边界：</b>「可显示（数据层）」只表示 <code>CD_Story</code> 与 <code>CD_StoryLocalePack</code> 均已定稿；某台设备是否真的显示，还取决于 App 的内容语言（现为 UI 语言优先）与该频道的 <code>CD_locale / CD_regions</code>。存量 UUID recordName 频道不属于工作室模板，显示「— · 非工作室模板」，不计入可见性 KPI。</div>
     </section>
 
-    <!-- 2 编辑器 -->
+    <!-- 剧本工作区：身份条 + 阶段进度（编辑 / 校验与写入 / 发布） -->
+    <div class="wsbar" id="wsBar" style="display:none">
+      <button class="btn sm" onclick="go(1)">← 返回工作台</button>
+      <div class="wsid"><b id="wsTitle">—</b><span class="mono" id="wsSlug"></span><span id="wsBadge"></span></div>
+      <div class="stages" id="wsStages"></div>
+    </div>
+
+    <!-- 2 编辑（工作区阶段一） -->
     <section class="screen" id="s2">
-      <div class="ph"><div><h1>模板编辑器 <span class="pill p-amber" id="edStatus">未加载</span></h1>
+      <div class="ph"><div><h1>编辑 <span class="pill p-amber" id="edStatus">未加载</span></h1>
         <p id="edSub">从工作台选择模板，或新建</p>
         <div class="hint" id="edStateHint"></div></div><div class="sp"></div>
         <div class="statusctl"><label for="f_tplStatus">内容状态</label>
@@ -117,27 +121,28 @@
         <div id="checkList"></div><div class="vsum" id="vsum">—</div>
         <button class="btn pri" style="width:100%;margin-bottom:8px" onclick="doPreview()">校验并预览 →</button>
         <button class="btn" style="width:100%" onclick="doApply()">写入 Development</button>
-        <div class="callout warn" style="font-size:11.5px;margin-bottom:0">写入目标固定 Development；Production 只能通过发布中心复制。</div>
+        <div class="callout warn" style="font-size:11.5px;margin-bottom:0">写入目标固定 Development；Production 只能通过发布阶段复制。</div>
       </div></div>
+      <div class="nextbar" id="nextBar2"></div>
     </section>
 
-    <!-- 3 预览 -->
+    <!-- 3 校验与写入（工作区阶段二） -->
     <section class="screen" id="s3">
-      <div class="ph"><div><h1>校验与写入预览</h1><p>Dry-run · 先看清楚要写什么，再决定写入</p></div><div class="sp"></div>
+      <div class="ph"><div><h1>校验与写入</h1><p>Dry-run · 先看清楚要写什么，再决定写入</p></div><div class="sp"></div>
         <button class="btn" onclick="go(2)">← 返回编辑</button>
         <button class="btn pri" onclick="doApply()">写入 Development</button></div>
       <div class="envhero"><div><div class="big">DEVELOPMENT</div>
         <div class="d">目标环境 · 唯一可写 · <span class="mono" id="previewContainer">—</span></div></div>
         <div class="sp" style="flex:1"></div><span class="pill p-green" id="previewChecks">—</span><span class="pill p-blue" id="previewCount">—</span></div>
-      <div class="callout risk"><b>Production 不提供写入入口。</b>要上线必须去「发布中心」，由服务端从 Development 回读后复制，并经二次确认。</div>
+      <div class="callout risk"><b>Production 不提供写入入口。</b>要上线必须走「发布」阶段，由服务端从 Development 回读后复制，并经二次确认。</div>
       <div id="opList"></div>
+      <div class="nextbar" id="nextBar3"></div>
       <div class="callout"><b>更新机制：</b>写错时回到编辑器改 JSON，再点「写入 Development」按同一组 <code>recordName</code> 幂等覆盖；快照存于 GitHub，Production 不受影响直到重新发布。</div>
     </section>
 
-    <!-- 4 发布中心 -->
+    <!-- 4 发布（工作区阶段三） -->
     <section class="screen" id="s4">
-      <div class="ph"><div><h1>发布中心</h1><p>Development → Production · 唯一写线上的路径</p></div><div class="sp"></div>
-        <select id="pubSlug" style="width:220px" onchange="loadStatus()"></select>
+      <div class="ph"><div><h1>发布</h1><p>Development → Production · 唯一写线上的路径</p></div><div class="sp"></div>
         <button class="btn" onclick="loadStatus()">刷新 diff</button>
         <button class="btn pri" onclick="openConfirm()">发布到 Production →</button></div>
       <div class="envhero"><div><div class="big" style="font-size:17px" id="pubTitle">—</div>
@@ -155,7 +160,7 @@
     <!-- 5 看板 -->
     <section class="screen" id="s5">
       <div class="ph"><div><h1>一致性看板 & 操作日志</h1><p>Production 只允许通过「重新发布」修复，不提供字段编辑</p></div><div class="sp"></div>
-        <button class="btn" onclick="loadDashboard()">刷新</button><button class="btn" onclick="go(4)">前往发布中心</button></div>
+        <select id="dashSlug" style="width:220px" onchange="loadDashboard()"></select><button class="btn" onclick="loadDashboard()">刷新</button><button class="btn" onclick="go(1)">返回工作台</button></div>
       <div class="kpis" style="grid-template-columns:repeat(4,1fr)" id="dashKpis"></div>
       <div class="card" style="margin-bottom:18px;padding:20px"><div class="sechd"><h3>Drift / 待发布差异</h3><div class="sp"></div><span class="pill p-amber">修复方式唯一：重新发布</span></div>
         <table id="driftTable"></table></div>
@@ -185,6 +190,10 @@
     <div class="f"><label>输入模板 slug 以确认</label><input type="text" id="ckslug" oninput="checkConfirm()" placeholder="输入 slug"></div>
     <div class="callout risk" style="font-size:11.5px;margin:14px 0 0">发布后 Production 与 Development 逐字段比对；若仍有差异，只能通过「重新发布」修复。</div></div>
   <div class="mf"><button class="btn" onclick="closeConfirm()">取消</button><button class="btn pri" id="pubbtn" disabled onclick="doPublish()">确认发布</button></div></div></div>
+
+<!-- unsaved guard -->
+<div class="mask" id="dirtyMask"><div class="modal"><div class="mh"><h2>有未保存的修改</h2><p>当前剧本的编辑内容尚未保存到 GitHub，离开后将丢失。</p></div>
+  <div class="mf"><button class="btn" onclick="dirtyChoice('stay')">留在编辑</button><button class="btn" onclick="dirtyChoice('discard')">放弃修改</button><button class="btn pri" onclick="dirtyChoice('save')">保存并继续</button></div></div></div>
 
 <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
 <div class="notices" id="notices"></div>

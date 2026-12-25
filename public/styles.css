@@ -198,3 +198,21 @@ pre{background:var(--dark);color:#E2E8F0;border-radius:9px;padding:13px 15px;fon
 .notice-text{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;max-height:40vh;overflow-y:auto;line-height:1.55;user-select:text}
 .notice-btn{flex:none;border:1px solid currentColor;background:transparent;color:inherit;padding:4px 10px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;opacity:.85}
 .notice-btn:hover{opacity:1;background:rgba(255,255,255,.55)}
+
+/* 剧本工作区：身份条 + 阶段进度条 + 下一步引导 */
+.wsbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:18px}
+.wsid{display:flex;align-items:center;gap:9px;font-size:15px}
+.stages{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+.stage-arrow{color:var(--muted);font-size:13px}
+.stage-step{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:#F7F9FC;border-radius:10px;padding:7px 12px;cursor:pointer;font:inherit;text-align:left}
+.stage-step:hover{border-color:#C9D6EC;background:#F9FBFF}
+.stage-step.cur{border-color:var(--blue);background:var(--blue-soft);box-shadow:0 0 0 1px var(--blue) inset}
+.stage-dot{width:9px;height:9px;border-radius:50%;background:#CBD5E1;flex:none}
+.stage-step.done .stage-dot{background:var(--green)}
+.stage-step.warn .stage-dot{background:var(--amber)}
+.stage-step.bad .stage-dot{background:#DC2626}
+.stage-step.beta .stage-dot{background:#7C3AED}
+.stage-name{font-size:13px;font-weight:800}
+.stage-sub{font-size:11px;color:var(--muted)}
+.nextbar{display:flex;align-items:center;gap:14px;justify-content:space-between;background:var(--blue-soft);border:1px solid #C9D6EC;border-radius:12px;padding:13px 16px;margin:16px 0;font-size:13px}
+.rowlink{cursor:pointer}.rowlink:hover{color:var(--blue);text-decoration:underline}

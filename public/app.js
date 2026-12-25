@@ -3,7 +3,7 @@
 const SAMPLE_ID = 'qiqi_world_reference'; // 与 lib/config.js 的 sampleId 保持一致
 const LOCALE_LABELS = { 'zh-Hans': '简体中文', 'zh-Hant': '繁体中文（港/台/澳）', 'en-US': '英文（美国）', 'ja-JP': '日文', 'ko-KR': '韩文' };
 const DEFAULT_LOCALES = ['zh-Hans', 'zh-Hant', 'en-US', 'ja-JP', 'ko-KR'];
-const S = { user: null, container: '', uploadSpec: null, activeChar: 0, templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null };
+const S = { user: null, container: '', uploadSpec: null, activeChar: 0, templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null, stage: null, savedSnapshot: null, publishMode: null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const val = id => (document.getElementById(id) || {}).value || '';
@@ -47,16 +47,148 @@ function notice(kind, msg) {
   box.appendChild(el);
 }
 function showLogin() { $('#loginMask').classList.add('on'); }
-function go(n) {
+/* ---------- 导航：工作台 / 看板为平级页；编辑·校验与写入·发布是剧本工作区的三阶段 ---------- */
+const STAGES = { edit: 2, check: 3, publish: 4 };
+const STAGE_OF_SCREEN = { 2: 'edit', 3: 'check', 4: 'publish' };
+let _hashGuard = false;
+function setHash(h) {
+  if (location.hash === h) return;
+  _hashGuard = true; location.hash = h;
+  setTimeout(() => { _hashGuard = false; }, 0);
+}
+function curTemplate() { return S.templates.find(t => t.slug === S.cur.slug) || null; }
+function isDirty() {
+  if (S.savedSnapshot === null) return false;
+  try { return JSON.stringify(collectTemplate()) !== S.savedSnapshot; } catch (e) { return false; }
+}
+function markClean() { try { S.savedSnapshot = JSON.stringify(collectTemplate()); } catch (e) { S.savedSnapshot = null; } renderWsBar(); }
+let _pendingNav = null;
+function guardDirty(next) {
+  if (!isDirty()) { next(); return; }
+  _pendingNav = next;
+  $('#dirtyMask').classList.add('on');
+}
+async function dirtyChoice(choice) {
+  $('#dirtyMask').classList.remove('on');
+  const next = _pendingNav; _pendingNav = null;
+  if (choice === 'stay' || !next) return;
+  if (choice === 'save') { if (!(await saveTemplate())) return; }
+  if (choice === 'discard') markClean();
+  next();
+}
+function showScreen(n) {
   $$('.screen').forEach(s => s.classList.remove('on'));
   $('#s' + n).classList.add('on');
-  $$('.navi').forEach(x => x.classList.toggle('on', x.dataset.go === String(n)));
+  const inWs = n >= 2 && n <= 4;
+  $('#wsBar').style.display = inWs ? '' : 'none';
+  $$('.navi').forEach(x => x.classList.toggle('on', x.dataset.go === String(inWs ? 1 : n)));
+  S.stage = STAGE_OF_SCREEN[n] || null;
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  if (n === 1) loadTemplates().catch(e => toast(e.message));
-  if (n === 4) loadStatus();
-  if (n === 5) loadDashboard();
+  if (inWs) { renderWsBar(); renderGuides(); }
+}
+function go(n, opts) {
+  n = Number(n);
+  const run = () => {
+    showScreen(n);
+    if (n === 1) { setHash('#/workbench'); loadTemplates().catch(e => toast(e.message)); }
+    if (n === 5) { setHash('#/dashboard'); loadDashboard(); }
+    if (n >= 2 && n <= 4) {
+      setHash('#/story/' + encodeURIComponent(S.cur.slug || 'new') + '/' + S.stage);
+      if (n === 4) loadStatus();
+    }
+  };
+  // 离开工作区（回工作台/看板）时拦截未保存修改；阶段间切换 DOM 常驻不拦截
+  if (!(opts && opts.force) && (n === 1 || n === 5) && S.stage) guardDirty(run);
+  else run();
 }
 $$('.navi').forEach(el => el.addEventListener('click', () => go(el.dataset.go)));
+function defaultStage(t) {
+  const st = (t && t.meta.status) || 'draft';
+  if (st === 'draft') return 'edit';
+  if (st === 'beta' || st === 'published') return 'publish';
+  const dev = t ? visEnv(t, 'dev') : null;
+  return (dev && dev.visible) ? 'publish' : 'check';
+}
+async function openWorkspace(slug, stage, mode) {
+  if (mode !== undefined) S.publishMode = mode;
+  const enter = async () => {
+    if (S.cur.slug !== slug || !S.savedSnapshot) {
+      const ok = await openTemplate(slug, stage || undefined, true);
+      if (!ok) return;
+    } else {
+      go(STAGES[stage || defaultStage(curTemplate())], { force: true });
+    }
+    if (S.stage === 'check' && (!S.preview || S.previewSlug !== slug)) doPreview();
+  };
+  if (S.cur.slug && S.cur.slug !== slug) guardDirty(enter);
+  else enter();
+}
+function switchStage(stage) {
+  if (!S.cur.slug && stage !== 'edit') { toast('请先保存模板，再进入下一步'); return; }
+  go(STAGES[stage], { force: true });
+  if (stage === 'check' && (!S.preview || S.previewSlug !== S.cur.slug)) doPreview();
+}
+function stageStates() {
+  const t = curTemplate();
+  const st = (t && t.meta.status) || (S.cur.meta && S.cur.meta.status) || 'draft';
+  const dev = t ? visEnv(t, 'dev') : null, prod = t ? visEnv(t, 'prod') : null;
+  const dirty = isDirty();
+  const bad = localChecks(collectTemplate()).filter(c => !c.ok).length;
+  const edit = dirty ? ['warn', '未保存'] : (st === 'draft' ? ['todo', '草稿'] : ['done', st === 'testing' ? '已定稿' : st === 'beta' ? '测试可见' : '已发布']);
+  let check;
+  if (bad) check = ['bad', '校验未过 ' + bad + ' 项'];
+  else if (dev && dev.count > 0) check = dev.visible ? ['done', '已写入 · 可显示（数据层）'] : ['warn', '已写入 · 隐藏（草稿）'];
+  else check = ['todo', '未写入'];
+  let pub;
+  if (S.status && S.status.betaHashMismatch && st === 'beta') pub = ['warn', '内容已变更，待重新发布'];
+  else if (st === 'published') pub = ['done', '已公开'];
+  else if (st === 'beta') pub = ['beta', '测试可见'];
+  else if (prod && prod.count > 0) pub = ['warn', '隐藏'];
+  else pub = ['todo', '未发布'];
+  return { edit, check, publish: pub, bad, st, devVisible: !!(dev && dev.visible) };
+}
+function renderWsBar() {
+  const bar = $('#wsBar'); if (!bar || bar.style.display === 'none') return;
+  const t = curTemplate();
+  $('#wsTitle').textContent = (t && t.title) || val('f_title') || '新建模板';
+  $('#wsSlug').textContent = S.cur.slug || '未保存';
+  $('#wsBadge').innerHTML = t ? stateBadge(t) : '<span class="pill p-gray">草稿</span>';
+  const ss = stageStates();
+  const defs = [['edit', '① 编辑'], ['check', '② 校验与写入'], ['publish', '③ 发布']];
+  $('#wsStages').innerHTML = defs.map(([k, label], i) => {
+    const [cls, txt] = ss[k];
+    return (i ? '<span class="stage-arrow">→</span>' : '') +
+      '<button class="stage-step ' + cls + (S.stage === k ? ' cur' : '') + '" onclick="switchStage(\'' + k + '\')">' +
+      '<span class="stage-dot"></span><span class="stage-name">' + label + '</span><span class="stage-sub">' + esc(txt) + '</span></button>';
+  }).join('');
+}
+function renderGuides() {
+  const ss = stageStates();
+  const g2 = $('#nextBar2'), g3 = $('#nextBar3');
+  if (g2) g2.innerHTML = ss.bad
+    ? '<span>校验还有 ' + ss.bad + ' 项未通过，修正后可进入下一步。</span><button class="btn" disabled>下一步：校验与写入 →</button>'
+    : '<span>' + (isDirty() ? '有未保存修改，预览前会自动保存。' : '校验通过，可以预览将写入的内容。') + '</span><button class="btn pri" onclick="doPreview()">下一步：校验与写入 →</button>';
+  if (g3) {
+    if (ss.st === 'draft') g3.innerHTML = '<span>当前是草稿，写入后隐藏；定稿并写入后才能发布。</span><button class="btn" onclick="switchStage(\'edit\')">← 回编辑定稿</button>';
+    else if (ss.devVisible) g3.innerHTML = '<span>Development 已可显示（数据层），可以发布。</span><button class="btn pri" onclick="switchStage(\'publish\')">下一步：发布 →</button>';
+    else g3.innerHTML = '<span>先写入 Development 并确认可显示，再进入发布。</span><button class="btn" disabled>下一步：发布 →</button>';
+  }
+}
+async function applyHash() {
+  const h = location.hash || '#/workbench';
+  const m = h.match(/^#\/story\/([^/]+)\/(edit|check|publish)$/);
+  if (h === '#/dashboard') { go(5, { force: true }); return; }
+  if (m) {
+    const slug = decodeURIComponent(m[1]);
+    if (slug === 'new') { if (!S.stage) newTemplate(); return; }
+    await loadTemplates().catch(() => {});
+    if (!S.templates.some(t => t.slug === slug)) { toast('剧本不存在：' + slug); go(1, { force: true }); return; }
+    openWorkspace(slug, m[2]);
+    return;
+  }
+  go(1, { force: true });
+}
+window.addEventListener('hashchange', () => { if (!_hashGuard) applyHash(); });
 
 /* ---------- auth ---------- */
 async function doLogin() {
@@ -82,6 +214,7 @@ async function bootstrap() {
   if (!m.user) { showLogin(); return; }
   await loadTemplates();
   localValidate();
+  applyHash();
 }
 
 /* ---------- workbench · 三层事实：模板保存位置 / 环境写入 / 数据层可见性 ---------- */
@@ -170,7 +303,7 @@ async function loadTemplates() {
   $('#tplTable').innerHTML = '<tr><th>频道 / slug</th><th>保存到哪里</th><th>Development</th><th>Production</th><th>流水线</th><th></th></tr>' +
     (S.templates.length ? S.templates.map(t => {
       const act = primaryAction(t);
-      return '<tr><td><b>' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
+      return '<tr><td><b class="rowlink" title="进入剧本工作区" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
         '<div class="vis-note"><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' +
         (t.regions ? ' <span class="mono">' + esc(t.regions) + '</span>' : '') +
         (t.playbooks ? ' <span class="pill p-gray">Playbook</span>' : '') + '</div></td>' +
@@ -185,9 +318,13 @@ async function loadTemplates() {
         '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
         '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
     }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>');
-  const sel = $('#pubSlug');
-  sel.innerHTML = S.templates.map(t => '<option value="' + esc(t.slug) + '">' + esc(t.title) + ' · ' + esc(t.slug) + '</option>').join('');
-  if (S.cur.slug) sel.value = S.cur.slug;
+  const sel = $('#dashSlug');
+  if (sel) {
+    const keep = sel.value || S.cur.slug;
+    sel.innerHTML = S.templates.map(t => '<option value="' + esc(t.slug) + '">' + esc(t.title) + ' · ' + esc(t.slug) + '</option>').join('');
+    if (keep && S.templates.some(t => t.slug === keep)) sel.value = keep;
+  }
+  renderWsBar(); renderGuides();
 }
 /// 一键组合：定稿（GitHub meta）+ 重新写入 Development。两次请求非事务，失败如实反馈。
 async function finalizeAndApply(slug) {
@@ -236,7 +373,7 @@ async function loadSample() {
     renderEditor(sample);
     $('#edStatus').textContent = '样例 · 未保存';
     $('#edSub').textContent = '琪琪的世界 · 参考剧本 · 请先改 id 与图片 URL';
-    go(2);
+    markClean(); go(2, { force: true });
     toast('已载入样例，仅供参照；请改 id 与图片 URL 后再保存');
   } catch (e) { toast('载入样例失败：' + e.message); }
 }
@@ -593,17 +730,23 @@ function newTemplate() {
   renderEditor({ id: '', tags: [], characters: [] });
   if ($('#f_tplStatus')) $('#f_tplStatus').value = 'draft';
   syncStatusHint();
-  $('#edStatus').textContent = '新建'; $('#edSub').textContent = '填写内容后保存；id 即文件名'; go(2);
+  $('#edStatus').textContent = '新建'; $('#edSub').textContent = '填写内容后保存；id 即文件名'; S.preview = null; markClean(); go(2, { force: true });
 }
-async function openTemplate(slug) {
-  const d = await api('/api/templates?slug=' + encodeURIComponent(slug));
-  S.cur = { slug, sha: d.sha, meta: d.meta };
-  renderEditor(d.template);
-  if ($('#f_tplStatus')) $('#f_tplStatus').value = d.meta.status === 'draft' ? 'draft' : 'testing';
-  syncStatusHint();
-  $('#edStatus').textContent = (d.meta.status === 'draft' ? '草稿' : d.meta.status === 'testing' ? '已定稿' : d.meta.status === 'beta' ? '测试可见' : '已发布') + ' · v' + (d.meta.version || 0);
-  $('#edSub').textContent = d.template.title + ' · ' + slug + '.json · sha ' + String(d.sha || '').slice(0, 7);
-  go(2);
+async function openTemplate(slug, stage, fromWorkspace) {
+  try {
+    const d = await api('/api/templates?slug=' + encodeURIComponent(slug));
+    S.cur = { slug, sha: d.sha, meta: d.meta };
+    S.preview = null; S.previewSlug = null; S.status = null;
+    renderEditor(d.template);
+    if ($('#f_tplStatus')) $('#f_tplStatus').value = d.meta.status === 'draft' ? 'draft' : 'testing';
+    syncStatusHint();
+    $('#edStatus').textContent = (d.meta.status === 'draft' ? '草稿' : d.meta.status === 'testing' ? '已定稿' : d.meta.status === 'beta' ? '测试可见' : '已发布') + ' · v' + (d.meta.version || 0);
+    $('#edSub').textContent = d.template.title + ' · ' + slug + '.json · sha ' + String(d.sha || '').slice(0, 7);
+    markClean();
+    const t = curTemplate() || { slug, meta: d.meta };
+    go(STAGES[stage || (fromWorkspace ? defaultStage(t) : 'edit')], { force: true });
+    return true;
+  } catch (e) { toast('打开剧本失败：' + e.message); return false; }
 }
 function currentEditorStatus() { return val('f_tplStatus') || 'draft'; }
 function syncStatusHint() {
@@ -630,6 +773,8 @@ async function saveTemplate(status, silent) {
     S.cur = { slug: d.slug, sha: d.sha, meta: { ...(S.cur.meta || {}), status: st || (S.cur.meta || {}).status } };
     $('#edStatus').textContent = (S.cur.meta.status === 'draft' ? '草稿' : S.cur.meta.status === 'published' ? '已发布' : S.cur.meta.status === 'beta' ? '测试可见' : '已定稿');
     syncStatusHint();
+    markClean();
+    if (S.stage) setHash('#/story/' + encodeURIComponent(d.slug) + '/' + S.stage);
     if (!silent) toast('已保存到 GitHub：' + d.slug + '.json');
     await loadTemplates();
     return true;
@@ -683,13 +828,13 @@ function renderChecks(checks) {
   sum.className = 'vsum' + (bad ? ' bad' : '');
 }
 let _vt;
-function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); syncDirs(); syncCharTabs(); }, 250); }
+function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); syncDirs(); syncCharTabs(); renderWsBar(); renderGuides(); }, 250); }
 
 /* ---------- preview / apply ---------- */
 async function doPreview() {
   try {
     const d = await api('/api/preview', { body: { template: collectTemplate() } });
-    S.preview = d; renderChecks(d.checks);
+    S.preview = d; S.previewSlug = collectTemplate().id; renderChecks(d.checks);
     $('#previewChecks').textContent = d.ok ? 'R1–R14 · R19–R23 全通过' : '校验未通过';
     $('#previewChecks').className = 'pill ' + (d.ok ? 'p-green' : 'p-red');
     $('#previewCount').textContent = (d.operations || []).length + ' 条 operations';
@@ -699,7 +844,7 @@ async function doPreview() {
       '<div class="sp"></div><span class="pill p-green">' + esc(o.operationType) + '</span><span class="meta">▾</span></div>' +
       '<div class="opb"><pre>' + esc(JSON.stringify(o, null, 2)) + '</pre></div></div>').join('')
       : '<div class="callout warn">校验未通过，未生成 operations。请回到编辑器修正。</div>';
-    go(3);
+    go(3, { force: true });
   } catch (e) { toast('预览失败：' + e.message); }
 }
 async function doApply() {
@@ -714,7 +859,7 @@ async function doApply() {
 }
 
 /* ---------- publish ---------- */
-function goToPublish(slug, mode) { $('#pubSlug').value = slug; S.publishMode = mode || null; go(4); }
+function goToPublish(slug, mode) { openWorkspace(slug, 'publish', mode || null); }
 function confirmMode() { const r = document.querySelector('input[name="pubMode"]:checked'); return r ? r.value : 'beta'; }
 function syncConfirmMode() {
   const mode = confirmMode();
@@ -733,7 +878,7 @@ function syncConfirmMode() {
   checkConfirm();
 }
 async function loadStatus() {
-  const slug = $('#pubSlug').value; if (!slug) return;
+  const slug = S.cur.slug; if (!slug) { toast('请先从工作台选择剧本'); return; }
   try {
     const d = await api('/api/status?slug=' + encodeURIComponent(slug));
     S.status = d;
@@ -753,7 +898,7 @@ async function loadStatus() {
   } catch (e) { notice('error', '读取状态失败：' + e.message); }
 }
 function openConfirm() {
-  const slug = $('#pubSlug').value; if (!slug) { toast('请先选择模板'); return; }
+  const slug = S.cur.slug; if (!slug) { toast('请先从工作台选择剧本'); return; }
   if (S.user && S.user.role !== 'publisher') { toast('仅发布者可确认发布'); return; }
   $('#confirmInfo').innerHTML = '<tr><td style="padding:7px 0;border:0">模板 slug</td><td style="padding:7px 0;border:0"><b class="mono">' + esc(slug) + '</b></td></tr>' +
     '<tr><td style="padding:7px 0;border:0">写入记录数</td><td style="padding:7px 0;border:0"><b>' + ((S.status && S.status.devCount) || 0) + '</b>（' + ((S.status && S.status.diff && S.status.diff.length) || 0) + ' 处差异）</td></tr>' +
@@ -774,10 +919,10 @@ function openConfirm() {
 function closeConfirm() { $('#confirmMask').classList.remove('on'); }
 function checkConfirm() {
   const devVisible = !!(S.status && S.status.devVisible === true);
-  $('#pubbtn').disabled = !($('#ckok').checked && $('#ckslug').value.trim() === $('#pubSlug').value && devVisible);
+  $('#pubbtn').disabled = !($('#ckok').checked && $('#ckslug').value.trim() === S.cur.slug && devVisible);
 }
 async function doPublish() {
-  const slug = $('#pubSlug').value;
+  const slug = S.cur.slug;
   const mode = confirmMode();
   try {
     const c = await api('/api/confirm', { body: { slug, checked: $('#ckok').checked, typedSlug: $('#ckslug').value.trim(), mode } });
@@ -786,13 +931,13 @@ async function doPublish() {
     notice('success', (mode === 'beta' ? '已发布为测试可见' : '已公开（所有用户可见）') + '：' + d.recordCount + ' 条记录，' +
       (d.consistent ? '两端一致' : '存在差异，请查看看板') + (d.warning ? '。⚠ ' + d.warning : ''));
     S.publishMode = null;
-    await loadStatus(); await loadTemplates();
+    await loadStatus(); await loadTemplates(); renderWsBar(); renderGuides();
   } catch (e) { notice('error', '发布失败：' + e.message); }
 }
 
 /* ---------- dashboard ---------- */
 async function loadDashboard() {
-  const slug = $('#pubSlug').value;
+  const slug = ($('#dashSlug') && $('#dashSlug').value) || S.cur.slug;
   try {
     const [st, au] = await Promise.all([slug ? api('/api/status?slug=' + encodeURIComponent(slug)) : Promise.resolve(null), api('/api/audit')]);
     const diff = st ? st.diff : [], drift = st ? st.drift : [];
@@ -817,7 +962,7 @@ $('#fileInput').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   const r = new FileReader();
   r.onload = () => {
-    try { S.cur = { slug: null, sha: null, meta: { status: 'draft' } }; renderEditor(JSON.parse(r.result)); go(2); toast('已导入，请检查后保存'); }
+    try { S.cur = { slug: null, sha: null, meta: { status: 'draft' } }; renderEditor(JSON.parse(r.result)); markClean(); go(2, { force: true }); toast('已导入，请检查后保存'); }
     catch (err) { toast('JSON 解析失败：' + err.message); }
   };
   r.readAsText(f); e.target.value = '';
