@@ -23,9 +23,12 @@ module.exports = wrap(async (req, res) => {
       return json(res, 409, { error: '他人已更新该模板（sha 冲突），请刷新后重试', conflict: true });
     throw e;
   }
+  // 每次保存都补写 meta.updatedAt，供工作台「更新时间 + 版本」显示；status 仅在传入时变更
+  const m = await gh.getMeta(slug);
+  const nextMeta = { ...m.meta, updatedAt: new Date().toISOString() };
+  if (status === 'draft' || status === 'testing') nextMeta.status = status;
+  await gh.putMeta(slug, nextMeta, m.sha, actor);
   if (status === 'draft' || status === 'testing') {
-    const m = await gh.getMeta(slug);
-    await gh.putMeta(slug, { ...m.meta, status }, m.sha, actor);
     await gh.appendAudit({ action: 'status:' + status, slug, env: 'development', recordCount: 0 }, actor);
   }
   await gh.appendAudit({ action: 'save', slug, env: 'development', recordCount: 0, snapshotId: saved.commit }, actor);

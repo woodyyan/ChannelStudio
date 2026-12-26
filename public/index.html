@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>纽扣群岛 · 频道工作室</title>
-<link rel="stylesheet" href="/styles.css?v=20261225b">
+<link rel="stylesheet" href="/styles.css?v=20261226a">
 </head>
 <body>
 
@@ -154,7 +154,7 @@
           <div class="diffrow lock"><div class="t">将由服务端从 Development 回读后覆盖</div><div class="d">已存在 → forceReplace；不存在 → create；稳定 recordName 保证重放安全</div></div>
           <div class="diffrow lock"><div class="t">发布后</div><div class="d">逐字段回读比对，结果写入一致性看板与操作日志</div></div></div>
       </div>
-      <div class="callout warn"><b>二次确认要求：</b>勾选「已在 Development 测试通过」+ 手输模板 <code>slug</code>；服务端签发 5 分钟令牌并重新校验状态。草稿 / 未测试模板不可发布。</div>
+      <div class="callout warn"><b>二次确认要求：</b>选择发布模式并勾选「已在 Development 测试通过」；服务端签发 5 分钟令牌并重新校验状态。草稿 / 未测试模板不可发布。</div>
     </section>
 
     <!-- 5 看板 -->
@@ -187,18 +187,18 @@
       <label class="ckline" style="margin-bottom:0"><input type="radio" name="pubMode" value="public" onchange="syncConfirmMode()"><span><b>公开</b> · 所有用户可见</span></label></div>
     <div class="callout warn" id="betaHashWarn" style="display:none;font-size:11.5px;margin:0 0 12px"></div>
     <label class="ckline"><input type="checkbox" id="ckok" onchange="checkConfirm()"><span id="ckokLabel">我已确认该频道已在 <b>Development</b> 环境测试通过，现发布为<b>测试可见</b>（仅开启测试模式的用户可见，普通用户隐藏）。</span></label>
-    <div class="f"><label>输入模板 slug 以确认</label><input type="text" id="ckslug" oninput="checkConfirm()" placeholder="输入 slug"></div>
     <div class="callout risk" style="font-size:11.5px;margin:14px 0 0">发布后 Production 与 Development 逐字段比对；若仍有差异，只能通过「重新发布」修复。</div></div>
-  <div class="mf"><button class="btn" onclick="closeConfirm()">取消</button><button class="btn pri" id="pubbtn" disabled onclick="doPublish()">确认发布</button></div></div></div>
+  <div class="mf"><button class="btn" id="pubCancel" onclick="closeConfirm()">取消</button><button class="btn pri" id="pubbtn" disabled onclick="doPublish()">确认发布</button></div></div></div>
 
 <!-- unsaved guard -->
 <div class="mask" id="dirtyMask"><div class="modal"><div class="mh"><h2>有未保存的修改</h2><p>当前剧本的编辑内容尚未保存到 GitHub，离开后将丢失。</p></div>
   <div class="mf"><button class="btn" onclick="dirtyChoice('stay')">留在编辑</button><button class="btn" onclick="dirtyChoice('discard')">放弃修改</button><button class="btn pri" onclick="dirtyChoice('save')">保存并继续</button></div></div></div>
 
 <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+<div class="progressbox" id="progressBox" style="display:none" role="status" aria-live="polite"><div class="progress-head"><span class="spinner"></span><b id="progressTitle">处理中</b><span class="progress-elapsed" id="progressElapsed">已用 0秒</span></div><div class="progress-stage" id="progressStage"></div><div class="progress-track"><i></i></div></div>
 <div class="notices" id="notices"></div>
 <div class="toast" id="toast"></div>
 
-<script src="/app.js?v=20261225b"></script>
+<script src="/app.js?v=20261226a"></script>
 </body>
 </html>

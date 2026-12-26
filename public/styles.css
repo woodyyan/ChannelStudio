@@ -216,3 +216,14 @@ pre{background:var(--dark);color:#E2E8F0;border-radius:9px;padding:13px 15px;fon
 .stage-sub{font-size:11px;color:var(--muted)}
 .nextbar{display:flex;align-items:center;gap:14px;justify-content:space-between;background:var(--blue-soft);border:1px solid #C9D6EC;border-radius:12px;padding:13px 16px;margin:16px 0;font-size:13px}
 .rowlink{cursor:pointer}.rowlink:hover{color:var(--blue);text-decoration:underline}
+
+/* 进度显示：阶段 + 已用时长 + 不定进度条（后端单请求，无假百分比） */
+.progressbox{position:fixed;right:22px;bottom:22px;z-index:95;width:min(360px,calc(100vw - 44px));background:#111827;color:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 16px 40px rgba(15,23,42,.35)}
+.progress-head{display:flex;align-items:center;gap:9px;font-size:13.5px}
+.progress-elapsed{margin-left:auto;font-size:12px;color:#CBD5E1;font-variant-numeric:tabular-nums}
+.progress-stage{margin-top:7px;font-size:12.5px;line-height:1.55;color:#E2E8F0}
+.progress-track{margin-top:11px;height:5px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden}
+.progress-track i{display:block;height:100%;width:38%;border-radius:99px;background:#60A5FA;animation:progress-slide 1.15s ease-in-out infinite}
+@keyframes progress-slide{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
+.spinner{flex:none;width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;animation:progress-spin .8s linear infinite}
+@keyframes progress-spin{to{transform:rotate(360deg)}}

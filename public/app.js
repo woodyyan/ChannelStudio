@@ -46,6 +46,25 @@ function notice(kind, msg) {
   el.append(icon, text, copyBtn, closeBtn);
   box.appendChild(el);
 }
+/* ---------- 进度显示：后端单请求完成，不做假百分比；显示阶段 + 已用时长 + 不定进度条 ---------- */
+let _progressTimer = null, _progressStart = 0;
+function showProgress(title, stage) {
+  const box = $('#progressBox'); if (!box) return;
+  $('#progressTitle').textContent = title;
+  $('#progressStage').textContent = stage || '';
+  box.style.display = '';
+  _progressStart = Date.now();
+  const tick = () => {
+    const sec = Math.floor((Date.now() - _progressStart) / 1000);
+    $('#progressElapsed').textContent = '已用 ' + (sec >= 60 ? Math.floor(sec / 60) + '分' + (sec % 60) + '秒' : sec + '秒');
+  };
+  tick(); clearInterval(_progressTimer); _progressTimer = setInterval(tick, 500);
+}
+function setProgressStage(stage) { const el = $('#progressStage'); if (el) el.textContent = stage; }
+function hideProgress() {
+  clearInterval(_progressTimer); _progressTimer = null;
+  const box = $('#progressBox'); if (box) box.style.display = 'none';
+}
 function showLogin() { $('#loginMask').classList.add('on'); }
 /* ---------- 导航：工作台 / 看板为平级页；编辑·校验与写入·发布是剧本工作区的三阶段 ---------- */
 const STAGES = { edit: 2, check: 3, publish: 4 };
@@ -237,6 +256,17 @@ function visBadge(env, key) {
   if (key === 'prod' && env.betaVisible) return '<span class="pill p-purple">测试可见</span>';
   return '<span class="pill p-amber">' + (key === 'prod' ? '隐藏' : '隐藏（草稿）') + '</span>';
 }
+/// 「保存到哪里」列：更新时间 + 版本。updatedAt 为保存/写入/发布时补写；
+/// 存量模板无 updatedAt 时回退最近一次写入/发布时间，都没有只显示版本。
+function updatedLine(t) {
+  const v = 'v' + ((t.meta && t.meta.version) || 0);
+  const times = [t.meta && t.meta.updatedAt, t.meta && t.meta.lastPublished, t.meta && t.meta.lastApplied]
+    .map(x => x ? new Date(x).getTime() : NaN).filter(x => !isNaN(x));
+  if (!times.length) return v;
+  const d = new Date(Math.max(...times));
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · ' + v;
+}
 function envLine(env, t, key) {
   const hasMeta = key === 'prod' ? !!t.meta.lastPublished : !!t.meta.lastApplied;
   const v = t.meta.version || 0;
@@ -308,7 +338,7 @@ async function loadTemplates() {
         (t.regions ? ' <span class="mono">' + esc(t.regions) + '</span>' : '') +
         (t.playbooks ? ' <span class="pill p-gray">Playbook</span>' : '') + '</div></td>' +
         '<td><span class="pill p-blue">✓ 已保存到 GitHub</span><div class="vis-note">' + stateBadge(t) + '</div>' +
-        '<div class="vis-note mono">' + esc(String(t.sha || '').slice(0, 7)) + ' · v' + (t.meta.version || 0) + '</div></td>' +
+        '<div class="vis-note mono" title="模板 sha ' + esc(String(t.sha || '').slice(0, 7)) + '">' + esc(updatedLine(t)) + '</div></td>' +
         '<td>' + envLine(visEnv(t, 'dev'), t, 'dev') + '</td>' +
         '<td>' + envLine(visEnv(t, 'prod'), t, 'prod') + '</td>' +
         '<td>' + pipelineHTML(t) + '</td>' +
@@ -328,25 +358,41 @@ async function loadTemplates() {
 }
 /// 一键组合：定稿（GitHub meta）+ 重新写入 Development。两次请求非事务，失败如实反馈。
 async function finalizeAndApply(slug) {
+  if (S.busy) { toast('正在处理中，请稍候'); return; }
+  S.busy = true;
+  showProgress('定稿并写入 Development', '读取模板…');
   try {
     const t = await api('/api/templates?slug=' + encodeURIComponent(slug));
+    setProgressStage('保存定稿状态到 GitHub…');
     await api('/api/save', { body: { template: t.template, sha: t.sha, status: 'testing' } });
-    toast('已定稿：' + slug + '，正在写入 Development…');
     try {
+      setProgressStage('写入 Development：服务端校验、写 CloudKit 并回读核对…');
       const d = await api('/api/apply', { body: { slug } });
+      setProgressStage('刷新列表…');
+      await loadTemplates();
+      hideProgress();
       notice('success', '已写入 Development：' + d.recordCount + ' 条（已定稿可显示）');
+      return;
     } catch (e) {
+      hideProgress();
       notice('error', '已定稿，但写入失败：' + e.message + '；请点「写入 Development（定稿）」重试');
     }
     await loadTemplates();
-  } catch (e) { notice('error', '定稿失败：' + e.message); }
+  } catch (e) { hideProgress(); notice('error', '定稿失败：' + e.message); }
+  finally { S.busy = false; hideProgress(); }
 }
 async function applyFromWorkbench(slug) {
+  if (S.busy) { toast('正在处理中，请稍候'); return; }
+  S.busy = true;
+  showProgress('写入 Development', '服务端校验、写 CloudKit 并回读核对…');
   try {
     const d = await api('/api/apply', { body: { slug } });
-    notice('success', '已写入 Development：' + d.recordCount + ' 条' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可显示）'));
+    setProgressStage('刷新列表…');
     await loadTemplates();
-  } catch (e) { notice('error', '写入失败：' + e.message); }
+    hideProgress();
+    notice('success', '已写入 Development：' + d.recordCount + ' 条' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可显示）'));
+  } catch (e) { hideProgress(); notice('error', '写入失败：' + e.message); }
+  finally { S.busy = false; hideProgress(); }
 }
 
 /* ---------- sample ---------- */
@@ -848,14 +894,22 @@ async function doPreview() {
   } catch (e) { toast('预览失败：' + e.message); }
 }
 async function doApply() {
+  if (S.busy) { toast('正在处理中，请稍候'); return; }
   if (!sampleGuard(collectTemplate())) return;
   if (!S.preview || !S.preview.ok) { toast('请先通过校验并预览'); return; }
-  if (!(await saveTemplate(null, true))) return;
+  S.busy = true;
+  showProgress('写入 Development', '保存模板到 GitHub…');
   try {
+    if (!(await saveTemplate(null, true))) return;
+    const n = (S.preview.operations || []).length;
+    setProgressStage('写入 Development' + (n ? '：' + n + ' 条记录' : '') + '，服务端校验、写 CloudKit 并回读核对…');
     const d = await api('/api/apply', { body: { slug: S.cur.slug } });
-    notice('success', '已写入 Development：' + d.recordCount + ' 条记录' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可见）'));
+    setProgressStage('刷新列表…');
     await loadTemplates();
-  } catch (e) { notice('error', '写入失败：' + e.message); }
+    hideProgress();
+    notice('success', '已写入 Development：' + d.recordCount + ' 条记录' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可见）'));
+  } catch (e) { hideProgress(); notice('error', '写入失败：' + e.message); }
+  finally { S.busy = false; hideProgress(); }
 }
 
 /* ---------- publish ---------- */
@@ -912,27 +966,42 @@ function openConfirm() {
   const st = (t && t.meta.status) || (S.status && S.status.metaStatus) || 'testing';
   const mode = S.publishMode || (st === 'published' ? 'public' : 'beta');
   document.querySelectorAll('input[name="pubMode"]').forEach(r => { r.checked = r.value === mode; });
-  $('#ckok').checked = false; $('#ckslug').value = ''; $('#pubbtn').disabled = true;
+  $('#ckok').checked = false; $('#pubbtn').disabled = true;
   syncConfirmMode();
   $('#confirmMask').classList.add('on');
 }
 function closeConfirm() { $('#confirmMask').classList.remove('on'); }
 function checkConfirm() {
   const devVisible = !!(S.status && S.status.devVisible === true);
-  $('#pubbtn').disabled = !($('#ckok').checked && $('#ckslug').value.trim() === S.cur.slug && devVisible);
+  $('#pubbtn').disabled = !($('#ckok').checked && devVisible);
 }
 async function doPublish() {
+  if (S.busy) { toast('正在处理中，请稍候'); return; }
   const slug = S.cur.slug;
   const mode = confirmMode();
+  S.busy = true;
+  const lock = ['#pubbtn', '#pubCancel', '#ckok'];
+  lock.forEach(sel => { const el = $(sel); if (el) el.disabled = true; });
+  document.querySelectorAll('input[name="pubMode"]').forEach(r => { r.disabled = true; });
+  showProgress(mode === 'beta' ? '发布为测试可见' : '公开到 Production', '① 服务端二次校验并签发确认令牌…');
   try {
-    const c = await api('/api/confirm', { body: { slug, checked: $('#ckok').checked, typedSlug: $('#ckslug').value.trim(), mode } });
+    const c = await api('/api/confirm', { body: { slug, checked: $('#ckok').checked, mode } });
+    setProgressStage('② 复制 ' + (c.recordCount || '') + ' 条记录到 Production 并回读比对…');
     const d = await api('/api/publish', { body: { slug, token: c.token, mode } });
+    setProgressStage('③ 刷新状态与列表…');
+    S.publishMode = null;
+    await loadStatus(); await loadTemplates(); renderWsBar(); renderGuides();
+    hideProgress();
     closeConfirm();
     notice('success', (mode === 'beta' ? '已发布为测试可见' : '已公开（所有用户可见）') + '：' + d.recordCount + ' 条记录，' +
       (d.consistent ? '两端一致' : '存在差异，请查看看板') + (d.warning ? '。⚠ ' + d.warning : ''));
-    S.publishMode = null;
-    await loadStatus(); await loadTemplates(); renderWsBar(); renderGuides();
-  } catch (e) { notice('error', '发布失败：' + e.message); }
+  } catch (e) { hideProgress(); notice('error', '发布失败：' + e.message); }
+  finally {
+    S.busy = false; hideProgress();
+    lock.forEach(sel => { const el = $(sel); if (el) el.disabled = false; });
+    document.querySelectorAll('input[name="pubMode"]').forEach(r => { r.disabled = false; });
+    checkConfirm();
+  }
 }
 
 /* ---------- dashboard ---------- */
