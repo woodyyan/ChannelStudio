@@ -166,4 +166,31 @@ ok('assistField：基于当前值修改、tags 规范化、非中文语种检查
   } finally { llm.chatJSON = orig; Object.keys(process.env).forEach(k => { if (!(k in keep)) delete process.env[k]; }); Object.assign(process.env, keep); }
 });
 
+ok('legacy：存量频道转模板 + 原 recordName 写入 + 校验放宽旧资源名', () => {
+  const legacy = require('../lib/legacy');
+  const schema = require('../lib/schema');
+  const { validateTemplate } = require('../lib/validate');
+  const v = x => ({ value: x });
+  const rec = o => ({ fields: o });
+  const ch = { storyName: 'AAAA-BBBB-CCCC', envs: ['production', 'development'],
+    story: { recordName: 'AAAA-BBBB-CCCC', fields: { CD_title: v('旧频道'), CD_intro: v('旧介绍'), CD_poster: v('OldPosterName'), CD_tagsString: v('治愈;奇幻'), CD_number: v(3), CD_replyStrategy: v('defaultChain'), CD_isDeleted: v(0) } },
+    characters: [
+      { recordName: 'C-1', fields: { CD_storyId: v('AAAA-BBBB-CCCC'), CD_name: v('阿麦'), CD_avatar: v('OldAvatar'), CD_intro: v('老板'), CD_systemPrompt: v('你是阿麦'), CD_isUser: v(0), CD_isDeleted: v(0) } },
+      { recordName: 'C-2', fields: { CD_storyId: v('AAAA-BBBB-CCCC'), CD_name: v('我'), CD_avatar: v('OldAvatar2'), CD_intro: v('客人'), CD_systemPrompt: v(''), CD_isUser: v(1), CD_isDeleted: v(0) } } ],
+    playbooks: [{ recordName: 'P-1', fields: { CD_characterId: v('C-1'), CD_stage: v(1), CD_storyline: v('第一幕'), CD_storylinePrompt: v('提示'), CD_keywordsString: v('面包;秘密'), CD_isDeleted: v(0) } }],
+    eventAgents: [], localePacks: [] };
+  const tpl = legacy.toTemplate(ch);
+  assert.strictEqual(tpl.id, legacy.legacySlug('AAAA-BBBB-CCCC')); assert.strictEqual(tpl.legacy.recordNames.story, 'AAAA-BBBB-CCCC');
+  assert.strictEqual(tpl.legacy.recordNames.characters.c1, 'C-1'); assert.strictEqual(tpl.playbooksEnabled, true);
+  const n = schema.names(tpl);
+  assert.strictEqual(n.story, 'AAAA-BBBB-CCCC'); assert.strictEqual(n.characters.c1, 'C-1'); assert.strictEqual(n.playbooks[0].name, 'P-1'); assert.strictEqual(n.localePack, '');
+  const vr = validateTemplate(tpl); assert.ok(vr.ok, JSON.stringify(vr.errors));     // 旧资源名（非 URL）放行
+  const ops = schema.buildOperations(tpl, { number: 3, isDeleted: 0, existingNames: new Set(['AAAA-BBBB-CCCC', 'C-1']) });
+  assert.ok(ops.every(o => o.operationType === 'forceReplace' || o.record.recordName !== 'AAAA-BBBB-CCCC'));
+  assert.ok(!ops.some(o => o.record.recordType === 'CD_StoryLocalePack'));              // 无语言包不新建
+  const bad = JSON.parse(JSON.stringify(tpl)); bad.poster = ''; assert.ok(!validateTemplate(bad).ok);
+  const modern = { id: 'x', title: 't', intro: 'i', poster: 'OldPoster', tags: ['a'], locale: 'zh-Hans', characters: [{ key: 'k', name: 'n', avatar: 'Old', intro: 'i', systemPrompt: 's' }] };
+  assert.ok(!validateTemplate(modern).ok);                                            // 非存量仍要求 URL
+});
+
 (async () => { for (const [name, fn] of queue) { await fn(); n++; console.log('OK   ' + name); } console.log('\n' + n + ' 项通过'); })().catch(e => { console.error('FAIL', e); process.exit(1); });

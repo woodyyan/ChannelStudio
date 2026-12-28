@@ -338,6 +338,26 @@ async function loadTemplates() {
     if (keep && S.templates.some(t => t.slug === keep)) sel.value = keep;
   }
   renderWsBar(); renderGuides();
+  loadLegacy();
+}
+let _legacyBusy = false;
+async function loadLegacy() {
+  const box = $('#legacyBox'); if (!box) return;
+  try {
+    const d = await api('/api/templates?view=legacy');
+    const items = d.items || []; const todo = items.filter(x => !x.imported);
+    if (!items.length) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    box.innerHTML = '<div style="padding:16px 20px"><div class="sechd"><h3>CloudKit 存量频道</h3><span class="pill p-gray">' + items.length + ' 个 · 未导入 ' + todo.length + '</span><div class="sp"></div>' +
+      (todo.length ? '<button class="btn sm pri" onclick="importLegacy(null)" ' + (_legacyBusy ? 'disabled' : '') + '>全部导入（' + todo.length + '）</button>' : '') + '</div>' +
+      '<div class="hint" style="margin-bottom:10px">早期直接写入 CloudKit 的频道（记录名为 UUID），导入后出现在上方列表中可编辑；写入时原地更新原记录，不新建频道。Development 与 Production 都读，同一记录只算一个频道。</div>' +
+      '<table><tr><th>频道</th><th>语言</th><th>角色 / 章节</th><th>所在环境</th><th></th></tr>' + items.map(x => '<tr><td><b>' + esc(x.title || x.storyName) + '</b> <span class="mono">' + esc(x.storyName) + '</span></td><td><span class="pill p-blue">' + esc(x.locale) + '</span></td><td>' + x.characters + ' / ' + x.playbooks + '</td><td>' + (x.envs || []).map(e => '<span class="pill ' + (e === 'production' ? 'p-green' : 'p-blue') + '">' + esc(e) + '</span>').join(' ') + '</td><td>' + (x.imported ? '<span class="pill p-green">✓ 已导入</span>' : '<button class="btn sm" onclick="importLegacy([\'' + esc(x.storyName) + '\'])"' + (_legacyBusy ? ' disabled' : '') + '>导入</button>') + '</td></tr>').join('') + '</table></div>';
+  } catch (e) { box.style.display = ''; box.innerHTML = '<div style="padding:14px 20px" class="hint">CloudKit 存量频道读取失败：' + esc(e.message) + '</div>'; }
+}
+async function importLegacy(names) {
+  if (_legacyBusy) return; _legacyBusy = true; loadLegacy();
+  try { const r = await api('/api/templates', { body: { action: 'importLegacy', storyNames: names || undefined } }); toast('已导入 ' + r.imported.length + ' 个' + (r.skipped.length ? '，跳过已存在 ' + r.skipped.length + ' 个' : '')); await loadTemplates(); } catch (e) { toast('导入失败：' + e.message); }
+  finally { _legacyBusy = false; loadLegacy(); }
 }
 // ---------- 工作台列表：按语言分组 / 状态筛选 / 搜索 / 排序（纯前端，偏好存 localStorage）----------
 const TPL_VIEW_KEY = 'cs:tplView';
@@ -364,7 +384,8 @@ function tplRow(t) {
       return '<tr><td><b class="rowlink" title="进入剧本工作区" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
         '<div class="vis-note"><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' +
         (t.regions ? ' <span class="mono">' + esc(t.regions) + '</span>' : '') +
-        (t.playbooks ? ' <span class="pill p-gray">Playbook</span>' : '') + '</div></td>' +
+        (t.playbooks ? ' <span class="pill p-gray">Playbook</span>' : '') +
+        (t.legacy ? ' <span class="pill p-amber" title="从 CloudKit 导入的存量频道，写入时原地更新原记录">存量 · CloudKit 导入</span>' : '') + '</div></td>' +
         '<td><span class="pill p-blue">✓ 已保存到 GitHub</span><div class="vis-note">' + stateBadge(t) + '</div>' +
         '<div class="vis-note mono" title="模板 sha ' + esc(String(t.sha || '').slice(0, 7)) + '">' + esc(updatedLine(t)) + '</div></td>' +
         '<td>' + envLine(visEnv(t, 'dev'), t, 'dev') + '</td>' +
