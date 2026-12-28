@@ -114,4 +114,14 @@ ok('llm.image：Agnes 请求体 size+ratio+return_base64，解析 data[0].b64_js
   } finally { global.fetch = orig; }
 });
 
+ok('publishSave：publishMaster=false 时拒绝发布中简母版', async () => {
+  const gh = require('../lib/github');
+  const orig = gh.getFile;
+  gh.getFile = async () => ({ sha: 'x', text: JSON.stringify({ slug: 'xiyou_group', langs: ['zh-Hans', 'ja-JP'], publishMaster: false,
+    review: { 'zh-Hans': true, 'ja-JP': true }, tests: { 'zh-Hans': { passed: true }, 'ja-JP': { passed: true } } }) });
+  try {
+    await assert.rejects(() => wizard.publishSave({ slug: 'xiyou_group', lang: 'zh-Hans', confirmSlug: 'xiyou_group' }, { name: 't' }), /不发布中文版/);
+  } finally { gh.getFile = orig; }
+});
+
 (async () => { for (const [name, fn] of queue) { await fn(); n++; console.log('OK   ' + name); } console.log('\n' + n + ' 项通过'); })().catch(e => { console.error('FAIL', e); process.exit(1); });

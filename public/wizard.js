@@ -26,7 +26,7 @@ function newProject() {
   return {
     id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), version: 1, step: 1,
     theme: '', extra: '', roles: [{ name: '', brief: '', isUser: false }, { name: '', brief: '', isUser: false }, { name: '我', brief: '', isUser: true }],
-    autofill: 0, langs: ['zh-Hans'], artStyle: '国风插画', replyStrategy: 'defaultChain', modelVersion: '',
+    autofill: 0, langs: ['zh-Hans'], publishMaster: true, artStyle: '国风插画', replyStrategy: 'defaultChain', modelVersion: '',
     copyright: null, slug: '', master: null, content: {}, zh: {}, images: { poster: '', avatars: {} },
     pipe: {}, validation: {}, stale: {}, review: {}, tests: {}, published: {},
   };
@@ -78,6 +78,10 @@ async function doLogin() {
 
 // ---------- 通用 ----------
 const langsSel = () => LANG_ORDER.filter(l => P.langs.includes(l));
+/// 发布语言：中简母版始终生成（编辑/同步源），publishMaster=false 时不审核、不测试、不发布
+const pubMaster = () => P.publishMaster !== false;
+const pubLangs = () => langsSel().filter(l => l !== MASTER || pubMaster());
+const isDraftOnly = l => l === MASTER && !pubMaster();
 const L = k => LANGS[k] || { short: k, label: k, sfx: '', backTranslate: false };
 const isBT = l => !!L(l).backTranslate;
 const chars = () => (P.master && P.master.characters) || [];
@@ -96,7 +100,7 @@ function clearStale(lang, unit) { if (P.stale[lang]) delete P.stale[lang][unit];
 function staleCount() { return langsSel().filter(l => l !== MASTER).reduce((n, l) => n + Object.keys(P.stale[l] || {}).length, 0); }
 function maxStep() {
   if (!P.master) return 1;
-  const ls = langsSel();
+  const ls = pubLangs();
   const reviewed = ls.every(l => P.review[l]);
   if (!reviewed) return 2;
   return ls.every(l => (P.tests[l] || {}).passed) ? 4 : 3;
@@ -124,10 +128,10 @@ function render() {
   renderActbar();
 }
 function renderActbar() {
-  const b = $('#actbar'); const ls = langsSel();
+  const b = $('#actbar'); const ls = pubLangs();
   if (P.step === 1) {
     const ai = P.roles.filter(r => !r.isUser && r.name.trim()).length + Number(P.autofill || 0);
-    b.innerHTML = '<div class="sum">将生成：<b>1</b> 个频道 × <b>' + ls.length + '</b> 种语言 · <b>' + ai + '</b> 个 AI 角色 + 1 玩家 · 图片 <b>' + (ai + 2) + '</b> 张（海报 1 + 头像 ' + (ai + 1) + '）</div><div class="sp"></div>' +
+    b.innerHTML = '<div class="sum">将发布：<b>1</b> 个频道 × <b>' + ls.length + '</b> 种语言' + (pubMaster() ? '' : '（中简母版仅内部使用）') + ' · <b>' + ai + '</b> 个 AI 角色 + 1 玩家 · 图片 <b>' + (ai + 2) + '</b> 张（海报 1 + 头像 ' + (ai + 1) + '）</div><div class="sp"></div>' +
       (P.master ? '<button class="btn" onclick="go(2)">查看已生成内容 →</button>' : '') +
       '<button class="btn pri" id="btnGen" onclick="startGenerate()">' + (P.master ? '↻ 重新生成' : '✦ 开始生成 →') + '</button>';
   } else if (P.step === 2) {
@@ -165,9 +169,17 @@ function render1() {
   });
   let langs = '';
   LANG_ORDER.forEach(k => {
-    const on = P.langs.includes(k), m = k === MASTER;
+    const m = k === MASTER;
+    if (m) {
+      const on = pubMaster();
+      langs += '<div class="lang on" style="cursor:default;flex-wrap:wrap"><div class="cb">✓</div><div><b>' + esc(L(k).short) + ' · ' + esc(L(k).label) + '</b><small>' + k + '</small></div><span class="tag pill p-purple">母版 · 始终生成</span>' +
+        '<label style="flex-basis:100%;display:flex;align-items:center;gap:8px;margin:6px 0 0 28px;font-size:12.5px;color:var(--ink2);cursor:pointer"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="togglePublishMaster(this)" style="accent-color:var(--blue)"> 同时发布中文版' +
+        (on ? '' : '<span class="mut">（母版只用于编辑与同步，不审核、不测试、不写入 CloudKit）</span>') + '</label></div>';
+      return;
+    }
+    const on = P.langs.includes(k);
     langs += '<div class="lang ' + (on ? 'on' : '') + '" onclick="toggleLang(\'' + k + '\')"><div class="cb">' + (on ? '✓' : '') + '</div><div><b>' + esc(L(k).short) + ' · ' + esc(L(k).label) + '</b><small>' + k + '</small></div>' +
-      (m ? '<span class="tag pill p-purple">母版 · 必选</span>' : (isBT(k) ? '<span class="tag pill p-gray">含中文对照</span>' : '')) + '</div>';
+      (isBT(k) ? '<span class="tag pill p-gray">含中文对照</span>' : '') + '</div>';
   });
   const mc = CFG.models;
   const drafts = ui.drafts;
@@ -197,8 +209,13 @@ function render1() {
 }
 function addRole() { const i = P.roles.findIndex(r => r.isUser); P.roles.splice(i < 0 ? P.roles.length : i, 0, { name: '', brief: '', isUser: false }); save(); render1(); renderActbar(); }
 function delRole(i) { if (P.roles.filter(r => !r.isUser).length <= 1) { toast('至少保留 1 个 AI 角色'); return; } P.roles.splice(i, 1); save(); render1(); renderActbar(); }
+function togglePublishMaster(el) {
+  if (!el.checked && P.langs.filter(l => l !== MASTER).length === 0) { el.checked = true; toast('不发布中文时，至少要选 1 个其他语言'); return; }
+  P.publishMaster = el.checked; save(); render1(); renderActbar(); renderStepper();
+}
 function toggleLang(k) {
-  if (k === MASTER) { toast('中简为母版，必选'); return; }
+  if (k === MASTER) return;
+  if (P.langs.includes(k) && !pubMaster() && P.langs.filter(l => l !== MASTER).length === 1) { toast('不发布中文时，至少保留 1 个其他语言'); return; }
   if (P.langs.includes(k)) P.langs = P.langs.filter(x => x !== k); else P.langs.push(k);
   save(); render1(); renderActbar();
   if (P.master && P.langs.includes(k) && !P.content[k]) toast('已加入 ' + L(k).short + '，到第 2 步点「同步」生成该语言');
@@ -229,6 +246,7 @@ async function startGenerate() {
   const ai = P.roles.filter(r => !r.isUser && r.name.trim());
   if (!ai.length) { toast('至少填写 1 个 AI 角色名'); return; }
   if (!P.roles.find(r => r.isUser).name.trim()) { toast('请填写玩家角色名'); return; }
+  if (!pubLangs().length) { toast('请至少选择 1 个发布语言'); return; }
   if (P.master && !confirm('重新生成会覆盖已生成的全部内容与审核/测试进度，继续？')) return;
   const btn = $('#btnGen'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 版权预检…'; }
   let cw = P.copyright || await runPrecheck();
@@ -259,7 +277,7 @@ async function stageMaster() {
   // slug 去重：已被占用（且不是本向导创建）时自动加后缀
   let slug = m.slug, n = 2;
   for (let i = 0; i < 5; i++) {
-    try { const c = await W('slugCheck', { slug, langs: P.langs, id: P.id }); if (c.available && !c.hasDraft) break; } catch (e) { break; }
+    try { const c = await W('slugCheck', { slug, langs: pubLangs(), id: P.id }); if (c.available && !c.hasDraft) break; } catch (e) { break; }
     slug = (m.slug.slice(0, 26) + '_' + n++);
   }
   P.slug = slug;
@@ -444,12 +462,12 @@ function render2Body() {
   if ((sc || missing.length) && P.master) t += '<div class="stalebar"><span style="flex:1">母版已修改或新增了语言：' + (missing.length ? missing.map(l => L(l).short).join('、') + ' 未生成；' : '') + (sc ? sc + ' 个单元待同步' : '') + '</span><button class="btn sm pri" onclick="syncStale()" ' + (BUSY ? 'disabled' : '') + '>同步到其他语言</button></div>';
   if (P.master) t += '<div class="cmdbar"><span class="pill p-purple">✦ 指令修改</span><input type="text" id="cmd" placeholder="用一句话修改，例如：八戒再贪吃一点；海报改成黄昏的沙漠" onkeydown="if(event.key===\'Enter\')runRevise()">' +
     '<select id="cmdScope" style="width:190px"><option value="master">作用于：母版 + 同步全部语言</option><option value="lang">仅当前语言（' + esc(L(curLang).short) + '）</option></select><button class="btn pri sm" onclick="runRevise()" ' + (BUSY ? 'disabled' : '') + '>执行</button></div>' +
-    '<div class="row" style="margin:-6px 0 14px"><span class="mut">频道 slug</span><input type="text" id="slugIn" style="width:220px" value="' + esc(P.slug) + '"><button class="btn sm" onclick="changeSlug()">检查并应用</button><span class="mut">各语言模板 id = slug + 后缀（' + langsSel().map(l => esc(P.slug + L(l).sfx)).join(' / ') + '）</span></div>';
+    '<div class="row" style="margin:-6px 0 14px"><span class="mut">频道 slug</span><input type="text" id="slugIn" style="width:220px" value="' + esc(P.slug) + '"><button class="btn sm" onclick="changeSlug()">检查并应用</button><span class="mut">各语言模板 id = slug + 后缀（' + pubLangs().map(l => esc(P.slug + L(l).sfx)).join(' / ') + '）</span></div>';
   tools.innerHTML = t;
   tabs.innerHTML = langsSel().map(l => {
     const v = P.validation[l]; const ready = !!(P.content[l] && P.content[l].title);
     const dot = !ready ? 'wip' : (v && !v.ok ? 'bad' : (P.review[l] ? 'ok' : ''));
-    return '<div class="lt ' + (l === curLang ? 'on' : '') + '" onclick="curLang=\'' + l + '\';render2Body()"><span class="dot ' + dot + '"></span>' + esc(L(l).short) + (l === MASTER ? ' <span class="pill p-purple">母版</span>' : '') + '</div>';
+    return '<div class="lt ' + (l === curLang ? 'on' : '') + '" onclick="curLang=\'' + l + '\';render2Body()"><span class="dot ' + (isDraftOnly(l) ? '' : dot) + '"></span>' + esc(L(l).short) + (l === MASTER ? ' <span class="pill p-purple">' + (pubMaster() ? '母版' : '母版 · 不发布') + '</span>' : '') + '</div>';
   }).join('');
   body.innerHTML = langBodyHTML(curLang);
 }
@@ -468,16 +486,21 @@ function langBodyHTML(lang) {
   const fld = (label, field, charKey, origHTML, zhHTML, cls, staleUnit) => {
     const id = lang + '|' + field + '|' + (charKey || '');
     if (ui.editing === id) {
-      const raw = field === 'tags' ? (getField(lang, field, charKey) || []).join('，') : getField(lang, field, charKey);
-      return '<div class="fld"><div class="lab">' + label + '</div><div class="editbox"><textarea id="editTA" style="min-height:' + (field === 'systemPrompt' ? 260 : field === 'intro' ? 110 : 44) + 'px">' + esc(raw) + '</textarea>' +
-        (field === 'tags' ? '<div class="hint">用逗号分隔</div>' : '') + '<div class="row"><button class="btn sm" onclick="ui.editing=null;render2Body()">取消</button><button class="btn sm pri" onclick="saveEdit()">保存</button></div></div></div>';
+      const zhMode = !isM && ui.editMode === 'zh';
+      const val = zhMode ? zhSourceOf(lang, field, charKey) : getField(lang, field, charKey);
+      const raw = field === 'tags' ? (val || []).join('，') : (val || '');
+      const modeBar = isM ? '' : '<div class="hint" style="margin:0 0 6px">' + (zhMode
+        ? '✎ 正在用<b>中文</b>编辑，保存后自动翻译为' + esc(L(lang).label) + '（保留你的每处修改），并重新生成中文对照。<a href="javascript:void 0" onclick="switchEditMode(\'orig\')">改为直接编辑' + esc(L(lang).label) + '原文</a>'
+        : '✎ 正在直接编辑' + esc(L(lang).label) + '原文，保存后原样写入。<a href="javascript:void 0" onclick="switchEditMode(\'zh\')">改为用中文编辑</a>') + '</div>';
+      return '<div class="fld"><div class="lab">' + label + '</div><div class="editbox">' + modeBar + '<textarea id="editTA" style="min-height:' + (field === 'systemPrompt' ? 260 : field === 'intro' ? 110 : 44) + 'px">' + esc(raw) + '</textarea>' +
+        (field === 'tags' ? '<div class="hint">用逗号分隔</div>' : '') + '<div class="row"><button class="btn sm" onclick="ui.editing=null;render2Body()" ' + (ui.savingEdit ? 'disabled' : '') + '>取消</button><button class="btn sm pri" onclick="saveEdit()" ' + (ui.savingEdit ? 'disabled' : '') + '>' + (ui.savingEdit ? '<span class="spin"></span> 翻译中…' : (zhMode ? '保存并翻译为' + esc(L(lang).short) : '保存')) + '</button></div></div></div>';
     }
     return '<div class="fld"><div class="lab">' + label + fieldBtns(field, charKey) + '</div><div class="bi ' + (bi ? '' : 'one') + '"><div class="orig ' + (cls || '') + '">' + origHTML + '</div>' +
       (bi ? '<div class="zh ' + (cls || '') + (staleUnit && st[staleUnit] ? ' stale' : '') + '">' + (zhHTML || '<span class="mut">（生成中…）</span>') + '</div>' : '') + '</div></div>';
   };
   let h = '<div class="lhead"><b style="font-size:16px">' + esc(L(lang).label) + '</b><code>' + lang + '</code><span class="pill p-gray">模板 id：' + esc(P.slug + L(lang).sfx) + '</span>' +
     (bi ? '<span class="pill p-blue">原文 | 中文对照</span>' : '') + (Object.keys(st).length ? '<span class="pill p-amber">' + Object.keys(st).length + ' 个单元待同步</span>' : '') + '<div class="sp"></div>' +
-    (P.review[lang] ? '<span class="pill p-green">✓ 已审核通过</span><button class="btn sm" onclick="P.review[\'' + lang + '\']=false;save();render2Body();renderActbar();renderStepper()">撤销</button>'
+    (isDraftOnly(lang) ? '<span class="pill p-gray">不发布 · 无需审核</span>' : P.review[lang] ? '<span class="pill p-green">✓ 已审核通过</span><button class="btn sm" onclick="P.review[\'' + lang + '\']=false;save();render2Body();renderActbar();renderStepper()">撤销</button>'
       : '<button class="btn ok sm" onclick="passReview()" ' + (BUSY || Object.keys(st).length || (v && !v.ok) ? 'disabled' : '') + '>本语言审核通过</button>') + '</div>';
   if (v) {
     if (!v.ok) h += '<div class="vbox callout err"><b>校验未通过（禁止审核通过）</b><ul>' + v.errors.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></div>';
@@ -522,13 +545,49 @@ async function afterChange(lang, unit) {
   }
   stageValidate().then(render2Body);
 }
-function startEdit(id) { ui.editing = id; render2Body(); setTimeout(() => { const t = $('#editTA'); if (t) t.focus(); }, 30); }
+/// 中文编辑模式的初始内容：有中文对照用对照；繁体本身是中文，直接用原文
+function zhSourceOf(lang, field, charKey) {
+  if (!isBT(lang)) return getField(lang, field, charKey);
+  const z = charKey ? zOf(lang, charKey)[field] : (P.zh[lang] || {})[field];
+  return (Array.isArray(z) ? z.length : z) ? z : getField(lang, field, charKey);
+}
+function startEdit(id) {
+  if (ui.savingEdit) return;
+  ui.editing = id; ui.editMode = id.split('|')[0] === MASTER ? 'orig' : 'zh';
+  render2Body(); setTimeout(() => { const t = $('#editTA'); if (t) t.focus(); }, 30);
+}
+function switchEditMode(m) {
+  const t = $('#editTA');
+  if (t && t.value !== t.defaultValue && !confirm('切换编辑方式会丢弃当前未保存的修改，继续？')) return;
+  ui.editMode = m; render2Body(); setTimeout(() => { const x = $('#editTA'); if (x) x.focus(); }, 30);
+}
+/// 把中文编辑结果翻译回目标语言：复用 localize（edited=true：忠实保留修改点）
+async function translateEdited(lang, field, charKey, value) {
+  if (field === 'systemPrompt') {
+    const m = P.content[MASTER]; const castNames = {};
+    m.characters.forEach(c => { castNames[c.name] = cOf(lang, c.key).name || c.name; });
+    const r = await W('localize', { lang, edited: true, unit: { kind: 'prompt', data: { key: charKey, name: cOf(MASTER, charKey).name, targetName: cOf(lang, charKey).name, castNames, systemPrompt: value } } });
+    return r.data.systemPrompt;
+  }
+  const data = charKey ? { characters: [{ key: charKey, [field]: value }] } : { [field]: value };
+  const r = await W('localize', { lang, edited: true, unit: { kind: 'story', data } });
+  return charKey ? r.data.characters[0][field] : r.data[field];
+}
 async function saveEdit() {
-  const [lang, field, charKey] = ui.editing.split('|'); const raw = $('#editTA').value;
-  const value = field === 'tags' ? raw.split(/[,，;；、\n]/).map(s => s.trim()).filter(Boolean) : raw.trim();
+  if (ui.savingEdit) return;
+  const [lang, field, ck] = ui.editing.split('|'); const charKey = ck || null; const raw = $('#editTA').value;
+  let value = field === 'tags' ? raw.split(/[,，;；、\n]/).map(s => s.trim()).filter(Boolean) : raw.trim();
   if (!value || (Array.isArray(value) && !value.length)) { toast('内容不能为空'); return; }
-  setField(lang, field, charKey || null, value); ui.editing = null;
-  await afterChange(lang, unitOfField(field, charKey || null));
+  if (lang !== MASTER && ui.editMode === 'zh') {
+    ui.savingEdit = true; render2Body(); $('#editTA') && ($('#editTA').value = raw);
+    try { value = await busy(() => translateEdited(lang, field, charKey, value)); }
+    catch (e) { ui.savingEdit = false; render2Body(); $('#editTA') && ($('#editTA').value = raw); toast('翻译失败，内容未保存：' + e.message); return; }
+    ui.savingEdit = false;
+    if (!value || (Array.isArray(value) && !value.length)) { render2Body(); toast('翻译结果为空，内容未保存'); return; }
+    toast('已翻译为' + L(lang).short + '并保存');
+  }
+  setField(lang, field, charKey, value); ui.editing = null;
+  await afterChange(lang, unitOfField(field, charKey));
 }
 async function regen(id) {
   if (BUSY) return; const [lang, field, ck] = id.split('|'); const charKey = ck || null;
@@ -612,13 +671,13 @@ async function changeSlug() {
   if (!/^[a-z0-9_]{3,30}$/.test(s)) { toast('slug 需为 3–30 位小写字母/数字/下划线'); return; }
   if (s === P.slug) return;
   if (Object.keys(P.published || {}).length && !confirm('该频道已有发布记录，改 slug 会生成一套新的模板与 CloudKit 记录（旧记录不会删除），继续？')) return;
-  try { const c = await W('slugCheck', { slug: s, langs: P.langs, id: P.id }); if (!c.available) { toast('已被占用：' + c.taken.map(x => x.id).join(', ')); return; } if (c.hasDraft) { toast('已有同名向导草稿，请换一个'); return; } }
+  try { const c = await W('slugCheck', { slug: s, langs: pubLangs(), id: P.id }); if (!c.available) { toast('已被占用：' + c.taken.map(x => x.id).join(', ')); return; } if (c.hasDraft) { toast('已有同名向导草稿，请换一个'); return; } }
   catch (e) { toast('检查失败：' + e.message); return; }
   P.slug = s; P.published = {}; save(); render2Body(); toast('slug 已更新为 ' + s);
 }
 function passReview() {
   P.review[curLang] = true; save();
-  const nx = langsSel().find(l => !P.review[l]);
+  const nx = pubLangs().find(l => !P.review[l]);
   if (nx) curLang = nx;
   render2Body(); renderActbar(); renderStepper();
   toast(nx ? '已通过 · 下一个：' + L(nx).short : '全部语言审核通过，可进入模拟群聊');
@@ -635,12 +694,12 @@ function aiChars(lang) { return chars().filter(c => !c.isUser).map(c => ({ key: 
 function userChar(lang) { const u = chars().find(c => c.isUser); return { key: u.key, name: cOf(lang, u.key).name }; }
 function testOf(lang) { P.tests[lang] = P.tests[lang] || { passed: false, checks: CHECKS.map(() => false), note: '', transcript: [] }; return P.tests[lang]; }
 function render3() {
-  if (!CH.lang || !langsSel().includes(CH.lang)) { CH.lang = langsSel().find(l => !(P.tests[l] || {}).passed) || MASTER; CH.msgs = clone(testOf(CH.lang).transcript || []); }
+  if (!CH.lang || !pubLangs().includes(CH.lang)) { CH.lang = pubLangs().find(l => !(P.tests[l] || {}).passed) || pubLangs()[0]; CH.msgs = clone(testOf(CH.lang).transcript || []); }
   const lang = CH.lang, t = testOf(lang), ai = aiChars(lang);
   if (!CH.pick && ai[0]) CH.pick = ai[0].key;
   const fb = [['rand', '🎲 随机角色先说话'], ['pick', '指定角色先说话'], ['app', '同 App（第一个 AI 角色）'], ['me', '我先说']];
   $('#s3').innerHTML = '<div class="g3"><div><div class="card pad" style="padding:18px">' +
-    '<div class="secT">测试语言</div><select onchange="switchChatLang(this.value)">' + langsSel().map(l => '<option value="' + l + '" ' + (l === lang ? 'selected' : '') + '>' + esc(L(l).short + ' · ' + L(l).label) + ((P.tests[l] || {}).passed ? ' ✓' : '') + '</option>').join('') + '</select>' +
+    '<div class="secT">测试语言</div><select onchange="switchChatLang(this.value)">' + pubLangs().map(l => '<option value="' + l + '" ' + (l === lang ? 'selected' : '') + '>' + esc(L(l).short + ' · ' + L(l).label) + ((P.tests[l] || {}).passed ? ' ✓' : '') + '</option>').join('') + '</select>' +
     '<div class="secT" style="margin-top:16px">谁先开口</div><div class="radio">' + fb.map(([v, n]) => '<label class="' + (CH.first === v ? 'on' : '') + '"><input type="radio" name="fb" ' + (CH.first === v ? 'checked' : '') + ' onchange="CH.first=\'' + v + '\';render3()"> ' + n + '</label>').join('') + '</div>' +
     (CH.first === 'pick' ? '<select style="margin-top:8px" onchange="CH.pick=this.value">' + ai.map(c => '<option value="' + c.key + '" ' + (CH.pick === c.key ? 'selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select>' : '') +
     '<div class="secT" style="margin-top:16px">对话模型（与 App 一致）</div><div class="lock">🔒 ' + esc(P.modelVersion || CFG.globalModel) + '</div><div class="lock" style="margin-top:6px">🔒 ' + esc(P.replyStrategy) + ' · temperature 0.7</div>' +
@@ -656,7 +715,7 @@ function render3() {
     '<textarea style="margin-top:10px;min-height:56px" placeholder="问题备注（可复制到第 2 步「指令修改」）" oninput="testOf(\'' + lang + '\').note=this.value;save()">' + esc(t.note) + '</textarea>' +
     '<div class="row" style="margin-top:10px"><button class="btn sm" onclick="go(2)">← 返回修改</button><div class="sp"></div>' +
     (t.passed ? '<button class="btn sm" onclick="testOf(\'' + lang + '\').passed=false;save();render3();renderActbar();renderStepper()">撤销通过</button>' : '<button class="btn ok sm" id="passBtn" onclick="passTest()">本语言测试通过</button>') + '</div>' +
-    '<div class="lstat">' + langsSel().map(l => '<div class="' + ((P.tests[l] || {}).passed ? 'ok' : (l === lang ? 'wip' : '')) + '">' + ((P.tests[l] || {}).passed ? '✓ ' : '') + esc(L(l).short) + '</div>').join('') + '</div></div></div></div>';
+    '<div class="lstat">' + pubLangs().map(l => '<div class="' + ((P.tests[l] || {}).passed ? 'ok' : (l === lang ? 'wip' : '')) + '">' + ((P.tests[l] || {}).passed ? '✓ ' : '') + esc(L(l).short) + '</div>').join('') + '</div></div></div></div>';
   renderChat(); updPassBtn();
 }
 function updPassBtn() { const b = $('#passBtn'); if (!b) return; const t = testOf(CH.lang); const hasAI = CH.msgs.some(m => !m.isUser && !m.error); b.disabled = !(hasAI && t.checks.every(Boolean)) || CH.running; b.title = hasAI ? (t.checks.every(Boolean) ? '' : '请勾选全部验收项') : '请先进行至少一轮对话'; }
@@ -746,7 +805,7 @@ async function retryMsg(i) {
 }
 function passTest() {
   const t = testOf(CH.lang); t.passed = true; t.passedAt = new Date().toISOString(); persistTranscript();
-  const nx = langsSel().find(l => !(P.tests[l] || {}).passed);
+  const nx = pubLangs().find(l => !(P.tests[l] || {}).passed);
   toast(nx ? '已通过 · 下一个：' + L(nx).short : '全部语言测试通过，可进入发布');
   if (nx) { CH.lang = nx; CH.msgs = clone(testOf(nx).transcript || []); CH.sel = -1; }
   render3(); renderActbar(); renderStepper(); saveDraftRemote(true);
@@ -759,9 +818,10 @@ function render4() {
   const cell = (x, okText) => x ? '<span class="pill p-green">✓ ' + okText + '</span><div class="hint">' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + (x.recordCount ? ' · ' + x.recordCount + ' 条' : '') + (x.consistent === false ? ' · <b style="color:var(--red)">回读不一致</b>' : '') + '</div>' : '<span class="pill p-gray">未发布</span>';
   $('#s4').innerHTML = '<div class="envs"><div class="envc dev"><div class="nm">DEVELOPMENT · 可见</div><div class="mut">TestFlight / Xcode 调试包可见</div><ul><li>写入全部记录，<code>CD_isDeleted=0</code></li><li>可用真机再验一遍</li></ul></div><div class="arrow">→</div>' +
     '<div class="envc prod"><div class="nm">PRODUCTION · 隐藏</div><div class="mut">App Store 用户暂不可见</div><ul><li>从 Development 回读后复制；<code>CD_Story</code> 与 <code>CD_StoryLocalePack</code> 置 <code>CD_isDeleted=1</code></li><li>正式上线：到工作室「发布中心」选公开模式</li></ul></div></div>' +
+    (pubMaster() ? '' : '<div class="callout">本频道不发布中文版：中简母版只保存在 GitHub 草稿里，不写入 <code>story_' + esc(P.slug) + '</code>。</div>') +
     (isPub ? '' : '<div class="callout warn">当前账号角色为 creator，只有 publisher 可以发布。可先「保存草稿」，由发布者打开同一草稿发布。</div>') +
     '<div class="card" style="margin-bottom:18px;overflow:hidden"><table><thead><tr><th>语言</th><th>模板 id</th><th>记录</th><th>审核 / 测试</th><th>① 模板 → GitHub</th><th>② Development</th><th>③ Production（隐藏）</th></tr></thead><tbody>' +
-    langsSel().map(l => { const p = pub[l] || {}; return '<tr><td><b>' + esc(L(l).short) + '</b> <span class="mut">' + l + '</span></td><td><code>story_' + esc(P.slug + L(l).sfx) + '</code></td><td>Story 1 · Character ' + chars().length + ' · LocalePack 1</td>' +
+    pubLangs().map(l => { const p = pub[l] || {}; return '<tr><td><b>' + esc(L(l).short) + '</b> <span class="mut">' + l + '</span></td><td><code>story_' + esc(P.slug + L(l).sfx) + '</code></td><td>Story 1 · Character ' + chars().length + ' · LocalePack 1</td>' +
       '<td>' + (P.review[l] ? '<span class="pill p-green">审核✓</span> ' : '<span class="pill p-red">未审核</span> ') + ((P.tests[l] || {}).passed ? '<span class="pill p-green">测试✓</span>' : '<span class="pill p-red">未测试</span>') + '</td>' +
       '<td>' + (p.saved ? '<span class="pill p-green">✓</span>' : '<span class="pill p-gray">—</span>') + '</td><td>' + cell(p.dev, '可见') + '</td><td>' + cell(p.prod, '已写入 · 隐藏') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
     '<div class="card pad" style="margin-bottom:18px;padding:14px 20px"><div class="row" style="flex-wrap:wrap;gap:18px;font-size:13px"><span>🖼 图片 ' + (1 + chars().length) + ' 张已在 COS（所有语言共用）</span><span>📄 模板快照 → GitHub templates/</span><span>🀄 中文对照 → GitHub wizard/（不写 CloudKit）</span><span>🧾 每步写入审计日志</span><div class="sp"></div>' +
@@ -771,12 +831,12 @@ function render4() {
 function openPublish() {
   if (!(ME && ME.user && ME.user.role === 'publisher')) { toast('仅发布者可发布'); return; }
   modal('<div class="mh"><h2>二次确认 · 发布</h2><p>按语言依次：保存模板 → 写入 Development（可见）→ 复制到 Production（隐藏）。Production 隐藏状态下 App Store 用户不可见。</p></div><div class="mb">' +
-    '<label class="ckline"><input type="checkbox" id="ck1" onchange="ckPub()"><span>' + langsSel().length + ' 个语言均已审核并在模拟群聊中测试通过</span></label>' +
+    '<label class="ckline"><input type="checkbox" id="ck1" onchange="ckPub()"><span>' + pubLangs().length + ' 个语言均已审核并在模拟群聊中测试通过</span></label>' +
     '<label class="ckline"><input type="checkbox" id="ck2" onchange="ckPub()"><span>我知道 Production 写入后需在「发布中心」选择公开模式才会对用户可见</span></label>' +
-    '<div class="f" style="margin:6px 0 0"><label>输入频道 slug <code>' + esc(P.slug) + '</code> 以确认</label><input type="text" id="ckslug" oninput="ckPub()" placeholder="' + esc(P.slug) + '"></div></div>' +
+    '</div>' +
     '<div class="mf"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="pubBtn" disabled onclick="doPublish()">确认发布</button></div>');
 }
-function ckPub() { $('#pubBtn').disabled = !($('#ck1').checked && $('#ck2').checked && $('#ckslug').value.trim() === P.slug); }
+function ckPub() { $('#pubBtn').disabled = !($('#ck1').checked && $('#ck2').checked); }
 async function doPublish() {
   closeModal();
   const log0 = $('#pubLog'); log0.style.display = 'block'; log0.innerHTML = ''; $('#pubDone').innerHTML = '';
@@ -787,7 +847,7 @@ async function doPublish() {
     line('', '[0] 保存草稿到 GitHub（发布以已保存草稿为准）…');
     if (!(await saveDraftRemote(true))) { line('e', '✕ 草稿保存失败，已停止'); ok = false; return; }
     line('ok', '✓ wizard/' + esc(P.slug) + '.json');
-    for (const l of langsSel()) {
+    for (const l of pubLangs()) {
       const base = { slug: P.slug, lang: l, confirmSlug: P.slug };
       const id = P.slug + L(l).sfx;
       try {
