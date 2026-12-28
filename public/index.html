@@ -37,7 +37,7 @@
         <button class="btn pri" onclick="newTemplate()">+ 新建模板</button></div>
       <div class="kpis" id="kpis"></div>
       <div class="callout warn" id="visNotice" style="display:none"></div>
-      <div class="card"><table id="tplTable"></table></div>
+      <div class="card"><div class="tpl-filter" id="tplFilter"></div><table id="tplTable"></table></div>
       <div class="callout"><b>四阶段流水线：</b>① 保存模板到 GitHub → ② 写入 Development（草稿 <code>CD_isDeleted=1</code>，App 列表隐藏）→ ③ 定稿并重写（<code>CD_isDeleted=0</code>，数据层可显示）→ ④ 发布阶段二次确认复制到 Production。Production 没有任何字段级编辑入口。</div>
       <div class="callout warn"><b>边界：</b>「可显示（数据层）」只表示 <code>CD_Story</code> 与 <code>CD_StoryLocalePack</code> 均已定稿；某台设备是否真的显示，还取决于 App 的内容语言（现为 UI 语言优先）与该频道的 <code>CD_locale / CD_regions</code>。存量 UUID recordName 频道不属于工作室模板，显示「— · 非工作室模板」，不计入可见性 KPI。</div>
     </section>

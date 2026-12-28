@@ -330,8 +330,35 @@ async function loadTemplates() {
     [devVisible, 'Development 可显示（数据层）'], [prodVisible, 'Production 可显示（数据层）'],
     [S.templates.filter(t => t.playbooks).length, '启用 Playbook'],
   ].map(([v, k]) => '<div class="card kpi"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>').join('');
-  $('#tplTable').innerHTML = '<tr><th>频道 / slug</th><th>保存到哪里</th><th>Development</th><th>Production</th><th>流水线</th><th></th></tr>' +
-    (S.templates.length ? S.templates.map(t => {
+  renderTplTable();
+  const sel = $('#dashSlug');
+  if (sel) {
+    const keep = sel.value || S.cur.slug;
+    sel.innerHTML = S.templates.map(t => '<option value="' + esc(t.slug) + '">' + esc(t.title) + ' · ' + esc(t.slug) + '</option>').join('');
+    if (keep && S.templates.some(t => t.slug === keep)) sel.value = keep;
+  }
+  renderWsBar(); renderGuides();
+}
+// ---------- 工作台列表：按语言分组 / 状态筛选 / 搜索 / 排序（纯前端，偏好存 localStorage）----------
+const TPL_VIEW_KEY = 'cs:tplView';
+const TPL_STATUS = { draft: '草稿', testing: '已定稿', beta: '测试可见', published: '已发布' };
+function tplView() {
+  if (!S.tplView) { try { S.tplView = JSON.parse(localStorage.getItem(TPL_VIEW_KEY) || 'null'); } catch (e) {} }
+  S.tplView = Object.assign({ lang: 'all', status: 'all', q: '', sort: 'updated' }, S.tplView || {});
+  return S.tplView;
+}
+function setTplQuery(el) { const pos = el.selectionStart; setTplView({ q: el.value }); const n = $('#tplQ'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } }
+function setTplView(patch) { Object.assign(tplView(), patch); try { localStorage.setItem(TPL_VIEW_KEY, JSON.stringify(S.tplView)); } catch (e) {} renderTplTable(); }
+function tplLocaleOrder() {
+  const base = (S.locales && S.locales.length ? S.locales : DEFAULT_LOCALES).slice();
+  S.templates.forEach(t => { const l = t.locale || 'zh-Hans'; if (!base.includes(l)) base.push(l); });
+  return base;
+}
+function tplUpdatedAt(t) {
+  const m = t.meta || {};
+  return Math.max(0, ...[m.updatedAt, m.lastPublished, m.lastApplied].map(x => x ? new Date(x).getTime() : 0).filter(x => !isNaN(x)));
+}
+function tplRow(t) {
       const act = primaryAction(t);
       return '<tr><td><b class="rowlink" title="进入剧本工作区" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
         '<div class="vis-note"><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' +
@@ -347,14 +374,50 @@ async function loadTemplates() {
         '<div class="vis-note">' +
         '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
         '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
-    }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>');
-  const sel = $('#dashSlug');
-  if (sel) {
-    const keep = sel.value || S.cur.slug;
-    sel.innerHTML = S.templates.map(t => '<option value="' + esc(t.slug) + '">' + esc(t.title) + ' · ' + esc(t.slug) + '</option>').join('');
-    if (keep && S.templates.some(t => t.slug === keep)) sel.value = keep;
+}
+function renderTplTable() {
+  const v = tplView();
+  const all = S.templates || [];
+  const order = tplLocaleOrder();
+  const locOf = t => t.locale || 'zh-Hans';
+  const stOf = t => t.meta.status || 'draft';
+  const q = v.q.trim().toLowerCase();
+  const matchQ = t => !q || [t.title, t.slug, t.regions].some(x => String(x || '').toLowerCase().includes(q));
+  const matchSt = t => v.status === 'all' || stOf(t) === v.status;
+  // 语言页签计数随状态/搜索联动；状态计数随语言/搜索联动
+  const langCount = l => all.filter(t => (l === 'all' || locOf(t) === l) && matchSt(t) && matchQ(t)).length;
+  const stCount = st => all.filter(t => (v.lang === 'all' || locOf(t) === v.lang) && (st === 'all' || stOf(t) === st) && matchQ(t)).length;
+  const bar = $('#tplFilter');
+  if (bar) {
+    const tabs = ['all'].concat(order.filter(l => all.some(t => locOf(t) === l)));
+    if (v.lang !== 'all' && !tabs.includes(v.lang)) v.lang = 'all';
+    bar.innerHTML = '<div class="tpl-tabs">' + tabs.map(l => '<button class="tpl-tab' + (v.lang === l ? ' on' : '') + '" onclick="setTplView({lang:\'' + esc(l) + '\'})">' +
+        (l === 'all' ? '全部语言' : esc(LOCALE_LABELS[l] || l)) + '<span>' + langCount(l) + '</span></button>').join('') + '</div>' +
+      '<div class="tpl-tools"><input id="tplQ" type="search" placeholder="搜索标题 / slug / 地区" value="' + esc(v.q) + '" oninput="setTplQuery(this)">' +
+      '<select onchange="setTplView({status:this.value})">' + ['all', 'draft', 'testing', 'beta', 'published'].map(st =>
+        '<option value="' + st + '"' + (v.status === st ? ' selected' : '') + '>' + (st === 'all' ? '全部状态' : TPL_STATUS[st]) + '（' + stCount(st) + '）</option>').join('') + '</select>' +
+      '<select onchange="setTplView({sort:this.value})">' + [['updated', '最近更新'], ['title', '标题'], ['slug', 'slug']].map(([k, n]) =>
+        '<option value="' + k + '"' + (v.sort === k ? ' selected' : '') + '>排序：' + n + '</option>').join('') + '</select>' +
+      (v.lang !== 'all' || v.status !== 'all' || v.q ? '<button class="btn sm" onclick="setTplView({lang:\'all\',status:\'all\',q:\'\'})">清除筛选</button>' : '') + '</div>';
   }
-  renderWsBar(); renderGuides();
+  const list = all.filter(t => (v.lang === 'all' || locOf(t) === v.lang) && matchSt(t) && matchQ(t));
+  const cmp = v.sort === 'title' ? (a, b) => String(a.title).localeCompare(String(b.title), 'zh-Hans-CN')
+    : v.sort === 'slug' ? (a, b) => String(a.slug).localeCompare(String(b.slug))
+    : (a, b) => tplUpdatedAt(b) - tplUpdatedAt(a);
+  list.sort(cmp);
+  const head = '<tr><th>频道 / slug</th><th>保存到哪里</th><th>Development</th><th>Production</th><th>流水线</th><th></th></tr>';
+  let body;
+  if (!all.length) body = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>';
+  else if (!list.length) body = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">没有符合筛选条件的模板</td></tr>';
+  else if (v.lang === 'all') {
+    // 全部语言：按语言分组，组内按所选排序；组头显示该语言数量与 Production 公开数
+    body = order.map(l => {
+      const g = list.filter(t => locOf(t) === l); if (!g.length) return '';
+      const live = g.filter(t => { const e = visEnv(t, 'prod'); return e && e.visible; }).length;
+      return '<tr class="tpl-grp"><td colspan="6"><b>' + esc(LOCALE_LABELS[l] || l) + '</b> <span class="mono">' + esc(l) + '</span><span class="tpl-grp-n">' + g.length + ' 个频道 · Production 可显示 ' + live + '</span></td></tr>' + g.map(tplRow).join('');
+    }).join('');
+  } else body = list.map(tplRow).join('');
+  $('#tplTable').innerHTML = head + body;
 }
 /// 一键组合：定稿（GitHub meta）+ 重新写入 Development。两次请求非事务，失败如实反馈。
 async function finalizeAndApply(slug) {
