@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>纽扣群岛 · AI 创建频道</title>
+<link rel="stylesheet" href="/wizard.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><span class="logo">纽</span>频道工作室 <small>AI 创建频道</small></div>
+  <a class="btn sm ghost" href="/">← 返回工作室</a>
+  <div class="sp"></div>
+  <span class="savestate" id="saveState"></span>
+  <button class="btn sm" id="btnSaveDraft" onclick="saveDraftRemote()">保存草稿</button>
+  <span class="env"><i></i>DEVELOPMENT</span>
+  <span class="env read"><i></i>PRODUCTION · 隐藏发布</span>
+  <span class="who" id="who">–</span>
+</div>
+
+<main>
+  <div class="ph"><div><h1>AI 创建频道</h1><p>输入主题与角色 → AI 生成剧本、图片与多语言 → 模拟群聊调试（与 App 同模型）→ 发布 Development（可见）+ Production（隐藏）</p></div></div>
+  <div class="stepper" id="stepper"></div>
+  <div id="configWarn"></div>
+  <section class="screen" id="s1"></section>
+  <section class="screen" id="s2"></section>
+  <section class="screen" id="s3"></section>
+  <section class="screen" id="s4"></section>
+</main>
+<div class="actbar" id="actbar"></div>
+
+<div class="mask" id="modal"><div class="modal" id="modalBox"></div></div>
+
+<div class="mask" id="loginMask"><div class="modal"><div class="mh"><h2>频道工作室 · 登录</h2><p>与工作室共用账号</p></div>
+  <div class="mb"><div class="f"><label>账号</label><input id="loginUser" type="text" autocomplete="username"></div>
+    <div class="f"><label>口令</label><input id="loginPass" type="password" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
+    <div class="callout err" id="loginErr" style="display:none"></div></div>
+  <div class="mf"><button class="btn pri" onclick="doLogin()">登录</button></div></div></div>
+
+<div class="toast" id="toast"></div>
+<script src="/wizard.js"></script>
+</body>
+</html>
