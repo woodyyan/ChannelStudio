@@ -23,6 +23,8 @@ const USER_ACTIONS = {
   draftGet: b => wizard.draftGet(b),
   draftList: () => wizard.draftList(),
   inspect: b => wizard.inspect(b),
+  assistField: b => wizard.assistField(b),
+  assistImage: b => wizard.assistImage(b),
 };
 const PUBLISHER_ACTIONS = {
   publishSave: (b, u) => wizard.publishSave(b, u),

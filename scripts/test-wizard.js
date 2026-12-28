@@ -146,4 +146,24 @@ ok('inspect：Development 有记录时用回读内容，否则退回 GitHub 模�
   } finally { gh.getFile = og; gh.getTemplate = ot; gh.getMeta = om; ck.readTemplate = or; }
 });
 
+ok('assistField：基于当前值修改、tags 规范化、非中文语种检查重试', async () => {
+  const llm = require('../lib/llm');
+  const keep = { ...process.env }; process.env.AGNES_API_KEY = 'k'; process.env.AGNES_TEXT_MODEL = 'm';
+  const orig = llm.chatJSON; const calls = []; let n = 0;
+  llm.chatJSON = async opts => { calls.push(opts.messages[1].content); n++;
+    if (calls.length === 2) return { json: { value: '孙悟空', change: 'x' } };          // 第一次给了中文 → 触发重试
+    if (calls.length === 3) return { json: { value: ['신화', '코미디', '모험'], change: '换了一组标签' } };
+    return { json: { value: '你是孙悟空，每次回复不超过四十字，要听师父的话。', change: 'x' } }; };
+  try {
+    const r = await wizard.assistField({ field: 'charSystemPrompt', locale: 'ja-JP', current: 'あなたは孫悟空', mode: 'instruct', instruction: '加上不透露身份的约束', charName: '孫悟空',
+      context: { title: '西遊', intro: 'i', tags: ['神話'], characters: [{ name: '孫悟空', intro: 'i' }] } });
+    assert.ok(calls[0].includes('当前值') && calls[0].includes('あなたは孫悟空') && calls[0].includes('加上不透露身份的约束') && calls[0].includes('日本語'));
+    assert.strictEqual(calls.length, 2); assert.ok(calls[1].includes('上一次输出'));   // 中文输出被语种检查拦下并重试
+    assert.strictEqual(r.warning, null);
+    const r2 = await wizard.assistField({ field: 'tags', locale: 'ko-KR', current: '神话；喜剧', mode: 'regen', context: {} });
+    assert.deepStrictEqual(r2.value, ['신화', '코미디', '모험']);
+    await assert.rejects(() => wizard.assistField({ field: 'charName', locale: 'zh-Hans', current: '孙悟空', mode: 'instruct', instruction: '' }), /修改要求/);
+  } finally { llm.chatJSON = orig; Object.keys(process.env).forEach(k => { if (!(k in keep)) delete process.env[k]; }); Object.assign(process.env, keep); }
+});
+
 (async () => { for (const [name, fn] of queue) { await fn(); n++; console.log('OK   ' + name); } console.log('\n' + n + ' 项通过'); })().catch(e => { console.error('FAIL', e); process.exit(1); });

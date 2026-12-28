@@ -70,12 +70,12 @@
           <div class="sechd"><h3>① 故事 / 频道信息</h3><span class="pill p-blue">CD_Story × 1</span><div class="sp"></div><span class="pill p-gray">recordName 自动生成</span></div>
           <div class="form reqmark">
             <div class="f"><label>模板 id（slug）<span class="req">*</span></label><input id="f_id" type="text" placeholder="midnight_bakery"><span class="hint">生成 <code>story_&lt;id&gt;</code> · 不可重复</span></div>
-            <div class="f"><label>标题 CD_title<span class="req">*</span></label><input id="f_title" type="text"></div>
-            <div class="f full"><label>介绍 CD_intro<span class="req">*</span></label><textarea id="f_intro"></textarea></div>
+            <div class="f"><label>标题 CD_title<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiField('title')">✦ AI</button></label><input id="f_title" type="text"></div>
+            <div class="f full"><label>介绍 CD_intro<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiField('intro')">✦ AI</button></label><textarea id="f_intro"></textarea></div>
             <!-- 封面与角色头像共用同一套 imageFieldHTML() 组件 -->
             <div id="posterSlot"></div>
             <div class="f"><label>模型版本 CD_modelVersion（可选）</label><input id="f_model" type="text" placeholder="留空走全局配置"></div>
-            <div class="f full"><label>标签 CD_tagsString<span class="req">*</span> <span class="hint">至少 1 个，自动用「;」拼接</span></label>
+            <div class="f full"><label>标签 CD_tagsString<span class="req">*</span> <span class="hint">至少 1 个，自动用「;」拼接</span><button type="button" class="ai-btn" onclick="openAiField('tags')">✦ AI</button></label>
               <div class="chips" id="tagchips"><input type="text" id="taginput" placeholder="输入后回车添加…"></div></div>
             <div class="f"><label>回复策略 CD_replyStrategy</label><select id="f_strategy"><option>defaultChain</option><option>roundRobin</option><option>randomOne</option><option>chengyuChain</option><option>translator</option></select></div>
             <div class="f"><label>排序号 CD_number</label><input id="f_number" type="text" placeholder="留空自动 = max+1"></div>
@@ -196,11 +196,13 @@
 <div class="mask" id="dirtyMask"><div class="modal"><div class="mh"><h2>有未保存的修改</h2><p>当前剧本的编辑内容尚未保存到 GitHub，离开后将丢失。</p></div>
   <div class="mf"><button class="btn" onclick="dirtyChoice('stay')">留在编辑</button><button class="btn" onclick="dirtyChoice('discard')">放弃修改</button><button class="btn pri" onclick="dirtyChoice('save')">保存并继续</button></div></div></div>
 
+<div class="mask" id="aiMask"><div class="modal ai-modal" id="aiModal"></div></div>
 <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
 <div class="progressbox" id="progressBox" style="display:none" role="status" aria-live="polite"><div class="progress-head"><span class="spinner"></span><b id="progressTitle">处理中</b><span class="progress-elapsed" id="progressElapsed">已用 0秒</span></div><div class="progress-stage" id="progressStage"></div><div class="progress-track"><i></i></div></div>
 <div class="notices" id="notices"></div>
 <div class="toast" id="toast"></div>
 
 <script src="/app.js?v=20261226a"></script>
+<script src="/editor-ai.js"></script>
 </body>
 </html>

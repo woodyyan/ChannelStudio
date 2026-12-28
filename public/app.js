@@ -508,7 +508,7 @@ const sizeLabel = n => n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' :
 function imageFieldHTML(kind, value, inputClass) {
   const p = kind === 'poster';
   return '<div class="imgfield" data-kind="' + kind + '">' +
-    '<label>' + (p ? '封面 URL CD_poster' : '头像 URL CD_avatar') + '<span class="req">*</span></label>' +
+    '<label>' + (p ? '封面 URL CD_poster' : '头像 URL CD_avatar') + '<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiImage(this)">✦ AI 生成</button></label>' +
     '<div class="imgrow"><input ' + (p ? 'id="f_poster"' : '') + ' class="urlinput ' + (inputClass || '') + '" type="url" value="' + esc(value || '') + '" placeholder="上传后自动填入，或手动粘贴 https://…">' +
     '<button type="button" class="upbtn" onclick="pickImage(this)"><span class="ic"></span>上传图片</button></div>' +
     '<div class="imghint" data-hint="' + kind + '"></div>' +
@@ -657,13 +657,13 @@ function charCardHTML(c, i) {
     '<button class="btn sm" onclick="removeCharacter(this)">删除角色</button></div>' +
     '<div class="form reqmark">' +
     '<div class="f"><label>角色 key（贴纸配置主键）</label><input class="c-key" value="' + esc(c.key || '') + '" placeholder="owner"></div>' +
-    '<div class="f"><label>名字 CD_name<span class="req">*</span></label><input class="c-name" value="' + esc(c.name || '') + '"></div>' +
+    '<div class="f"><label>名字 CD_name<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiField(\'charName\',' + i + ')">✦ AI</button></label><input class="c-name" value="' + esc(c.name || '') + '"></div>' +
     imageFieldHTML('avatar', c.avatar, 'c-avatar') +
     '<div class="f"><label>是否「我」CD_isUser</label><select class="c-isuser"><option value="0"' + (!c.isUser ? ' selected' : '') + '>否（0）</option><option value="1"' + (c.isUser ? ' selected' : '') + '>是（1）· 恰好一个</option></select></div>' +
     '<div class="f"><label>是否已删除 CD_isDeleted</label><select class="c-isdeleted"><option value="0"' + (c.isDeleted !== true ? ' selected' : '') + '>否（0）· 正常显示</option><option value="1"' + (c.isDeleted === true ? ' selected' : '') + '>是（1）· App 隐藏该角色</option></select></div>' +
     '<div class="f"><label>是否时效敏感 CD_isTimeSensitive</label><select class="c-istimesensitive"><option value="1"' + (c.isTimeSensitive !== false ? ' selected' : '') + '>是（1）· 内容与时事相关</option><option value="0"' + (c.isTimeSensitive === false ? ' selected' : '') + '>否（0）· 与时事无关</option></select></div>' +
-    '<div class="f full"><label>角色介绍 CD_intro<span class="req">*</span></label><input class="c-intro" value="' + esc(c.intro || '') + '"></div>' +
-    '<div class="f full"><label>角色提示词 CD_systemPrompt<span class="req">*</span></label><textarea class="c-prompt">' + esc(c.systemPrompt || '') + '</textarea></div>' +
+    '<div class="f full"><label>角色介绍 CD_intro<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiField(\'charIntro\',' + i + ')">✦ AI</button></label><input class="c-intro" value="' + esc(c.intro || '') + '"></div>' +
+    '<div class="f full"><label>角色提示词 CD_systemPrompt<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiField(\'charSystemPrompt\',' + i + ')">✦ AI</button></label><textarea class="c-prompt">' + esc(c.systemPrompt || '') + '</textarea></div>' +
     '</div><div class="pbList">' + pbs.map((p, j) => pbHTML(p, j)).join('') + '</div>' +
     '<button class="btn sm pbAdd" onclick="addPlaybook(this)">+ 添加章节</button></div>';
 }
