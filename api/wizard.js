@@ -22,6 +22,7 @@ const USER_ACTIONS = {
   draftSave: (b, u) => wizard.draftSave(b, u),
   draftGet: b => wizard.draftGet(b),
   draftList: () => wizard.draftList(),
+  inspect: b => wizard.inspect(b),
 };
 const PUBLISHER_ACTIONS = {
   publishSave: (b, u) => wizard.publishSave(b, u),

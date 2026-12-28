@@ -358,6 +358,7 @@ function tplUpdatedAt(t) {
   const m = t.meta || {};
   return Math.max(0, ...[m.updatedAt, m.lastPublished, m.lastApplied].map(x => x ? new Date(x).getTime() : 0).filter(x => !isNaN(x)));
 }
+function openTest(slug) { window.open('/test?slug=' + encodeURIComponent(slug), '_blank'); }
 function tplRow(t) {
       const act = primaryAction(t);
       return '<tr><td><b class="rowlink" title="进入剧本工作区" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
@@ -373,6 +374,7 @@ function tplRow(t) {
         (act.secondary ? '<div class="vis-note"><button class="btn sm" onclick="' + act.secondary.act + '">' + act.secondary.label + '</button></div>' : '') +
         '<div class="vis-note">' +
         '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
+        '<button class="btn sm" onclick="openTest(\'' + esc(t.slug) + '\')" title="用与 App 相同的大模型在线试聊（只读）">在线测试</button> ' +
         '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
 }
 function renderTplTable() {

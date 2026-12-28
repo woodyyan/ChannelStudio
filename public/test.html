@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>纽扣群岛 · 频道在线测试</title>
+<link rel="stylesheet" href="/wizard.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><span class="logo">纽</span>频道工作室 <small>在线测试</small></div>
+  <a class="btn sm ghost" href="/">← 返回工作台</a>
+  <div class="sp"></div>
+  <span class="env read"><i></i>只读 · 不写入任何数据</span>
+  <span class="who" id="who">–</span>
+</div>
+<main style="max-width:1320px">
+  <div class="ph"><div><h1 id="ttl">频道在线测试</h1><p id="sub">—</p></div><div class="sp"></div><span class="pill p-amber" id="srcPill">—</span></div>
+  <div id="warn"></div>
+  <div id="chatRoot"></div>
+</main>
+<div class="mask" id="modal"><div class="modal" id="modalBox"></div></div>
+<div class="mask" id="loginMask"><div class="modal"><div class="mh"><h2>频道工作室 · 登录</h2><p>与工作室共用账号</p></div>
+  <div class="mb"><div class="f"><label>账号</label><input id="loginUser" type="text" autocomplete="username"></div>
+    <div class="f"><label>口令</label><input id="loginPass" type="password" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
+    <div class="callout err" id="loginErr" style="display:none"></div></div>
+  <div class="mf"><button class="btn pri" onclick="doLogin()">登录</button></div></div></div>
+<div class="toast" id="toast"></div>
+<script src="/chat-test.js"></script>
+<script>
+'use strict';
+// 频道在线测试：读取已保存的模板（GitHub，优先 Development 已写入的内容回读由服务端完成），用与 App 相同的模型与 prompt 拼装聊天。
+// 不改任何数据：只有 /api/wizard 的 chat / translate 两个只读动作。
+const $ = s => document.querySelector(s);
+const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.remove('on'), 3200); }
+async function api(path, body, method) { const r = await fetch(path, { method: method || (body ? 'POST' : 'GET'), headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  let d = {}; try { d = await r.json(); } catch (e) { d = { error: '非 HTTP ' + r.status }; } if (r.status === 401) { showLogin(); throw new Error('请先登录'); } if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }
+const W = (action, payload) => api('/api/wizard', Object.assign({ action }, payload || {}));
+function showLogin() { $('#loginMask').classList.add('on'); }
+async function doLogin() { const err = $('#loginErr'); err.style.display = 'none'; try { await api('/api/login', { user: $('#loginUser').value.trim(), password: $('#loginPass').value }); location.reload(); } catch (e) { err.textContent = e.message; err.style.display = 'block'; } }
+function modal(html, wide) { $('#modalBox').className = 'modal' + (wide ? ' wide' : ''); $('#modalBox').innerHTML = html; $('#modal').classList.add('on'); }
+function closeModal() { $('#modal').classList.remove('on'); }
+
+let CFG = null, TPL = null, DATA = null, SLUG = new URLSearchParams(location.search).get('slug') || '';
+const LOCALE_NAMES = { 'zh-Hans': '简体中文', 'zh-Hant': '繁體中文', 'en-US': 'English', 'ja-JP': '日本語', 'ko-KR': '한국어' };
+const AVA_COLORS = ['#C2410C', '#D97706', '#DB2777', '#0E7490', '#7C3AED', '#059669', '#4F46E5', '#B45309'];
+const lname = l => LOCALE_NAMES[l] || l;
+
+function decode(v) { if (v && typeof v === 'object' && 'value' in v) return v.value; return v; }
+/// 服务端返回的模板是 { CD_x: { value } } 或纯字段，统一读取
+function f(rec, k) { const x = rec ? (rec.fields && rec.fields[k] !== undefined ? rec.fields[k] : rec[k]) : undefined; return decode(x); }
+
+/// 把服务端读到的 CloudKit 记录（Development 优先）转成聊天所需结构
+function fromRecords(r) {
+  const t = r.template, chars = r.characters || [], packs = r.localePacks || [];
+  const byName = {}; chars.forEach(c => { byName[f(c, 'CD_storyId') + '|' + f(c, 'CD_name')] = c; });
+  const mk = c => ({ key: String(f(c, 'CD_characterKey') || f(c, 'CD_name')), name: String(f(c, 'CD_name') || ''), avatar: String(f(c, 'CD_avatar') || ''), intro: String(f(c, 'CD_intro') || ''),
+    systemPrompt: String(f(c, 'CD_systemPrompt') || ''), isUser: Number(f(c, 'CD_isUser')) === 1 || f(c, 'CD_isUser') === true });
+  return { env: r.env, title: String(f(t, 'CD_title') || ''), poster: String(f(t, 'CD_poster') || ''), intro: String(f(t, 'CD_intro') || ''),
+    replyStrategy: String(f(t, 'CD_replyStrategy') || 'defaultChain'), modelVersion: String(f(t, 'CD_modelVersion') || ''), locale: r.locale,
+    regions: r.regions || '', visible: r.visible, chars: chars.map(mk) };
+}
+function fromTemplate(tpl, meta) {
+  return { env: 'github', title: tpl.title || '', poster: tpl.poster || '', intro: tpl.intro || '', replyStrategy: tpl.replyStrategy || 'defaultChain', modelVersion: tpl.modelVersion || '',
+    locale: tpl.locale || 'zh-Hans', regions: tpl.regions || '', visible: (meta && meta.status) || 'draft',
+    chars: (tpl.characters || []).map(c => ({ key: c.key, name: c.name, avatar: c.avatar || '', intro: c.intro || '', systemPrompt: c.systemPrompt || '', isUser: !!c.isUser })) };
+}
+
+function avatar(key, name, size) {
+  const c = DATA.chars.find(x => x.key === key) || {};
+  const idx = Math.max(0, DATA.chars.findIndex(x => x.key === key));
+  const url = c.avatar && /^https?:/.test(c.avatar) && !/DefaultAvatar/.test(c.avatar) ? c.avatar : '';
+  const inner = url ? '<img src="' + esc(url) + '" alt="">' : esc(String(name || '?').slice(0, 1));
+  return '<div class="ava" style="width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size * .42) + 'px;background:' + AVA_COLORS[idx % AVA_COLORS.length] + '">' + inner + '</div>';
+}
+
+function render() {
+  const ai = DATA.chars.filter(c => !c.isUser), user = DATA.chars.find(c => c.isUser) || { key: 'me', name: '我' };
+  $('#ttl').textContent = DATA.title || SLUG;
+  $('#sub').textContent = SLUG + ' · ' + lname(DATA.locale) + ' · ' + DATA.chars.length + ' 个角色';
+  const st = DATA.env === 'github' ? ('GitHub 模板 · ' + ({ draft: '草稿', testing: '已定稿', beta: '测试可见', published: '已发布' }[DATA.visible] || DATA.visible)) : ('Development 已写入内容 · ' + (DATA.visible ? '可显示' : '隐藏'));
+  $('#srcPill').textContent = st;
+  $('#srcPill').className = 'pill ' + (DATA.env === 'github' ? 'p-gray' : 'p-green');
+  if (!ai.length) { $('#chatRoot').innerHTML = '<div class="callout warn">该模板没有 AI 角色，无法测试。</div>'; return; }
+  if (!CFG.models.configured.chat) $('#warn').innerHTML = '<div class="callout err">服务端未配置火山方舟对话模型（ARK_API_KEY），无法发起对话。</div>';
+  else if (!CFG.models.configured.creative) $('#warn').innerHTML = '<div class="callout warn">未配置 AGNES_API_KEY：中文对照暂不可用，其余功能正常。</div>';
+  ChatTest.init({
+    el: $('#chatRoot'), api: W, toast, closeModal, modal,
+    lang: DATA.locale, langLabel: lname(DATA.locale),
+    modelVersion: DATA.modelVersion, globalModel: CFG.globalModel, replyStrategy: DATA.replyStrategy,
+    canTranslate: !!CFG.models.configured.creative && DATA.locale !== 'zh-Hans' && DATA.locale !== 'zh-Hant',
+    title: DATA.title, chars: ai, user: { key: user.key, name: user.name || '我' },
+    avatar, stackHTML: () => DATA.chars.map(c => avatar(c.key, c.name, 28)).join(''),
+    messages: [],
+    sysNote: '在线测试 · ' + lname(DATA.locale) + ' · 与 App 相同的模型与 prompt 拼装 · 不写入任何数据',
+  });
+  ChatTest.setFirst('rand');
+}
+
+async function load() {
+  if (!SLUG) { $('#warn').innerHTML = '<div class="callout err">缺少参数 ?slug=</div>'; return; }
+  try { CFG = await api('/api/wizard'); } catch (e) { return; }
+  $('#who').textContent = CFG.user.name;
+  try {
+    const r = await api('/api/wizard', { action: 'inspect', slug: SLUG });
+    TPL = r.template; DATA = r.records ? fromRecords(r.records) : fromTemplate(r.template, r.meta);
+    document.title = (DATA.title || SLUG) + ' · 在线测试';
+    render();
+  } catch (e) { $('#warn').innerHTML = '<div class="callout err">加载失败：' + esc(e.message) + '</div>'; }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+load();
+</script>
+</body>
+</html>

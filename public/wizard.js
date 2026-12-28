@@ -688,126 +688,45 @@ function passReview() {
 function modal(html, wide) { $('#modalBox').className = 'modal' + (wide ? ' wide' : ''); $('#modalBox').innerHTML = html; $('#modal').classList.add('on'); }
 function closeModal() { $('#modal').classList.remove('on'); }
 
-// ================= STEP 3 · 模拟群聊 =================
-const CH = { lang: null, msgs: [], first: 'rand', pick: '', sel: -1, running: false, typing: '' };
+// ================= STEP 3 · 模拟群聊（渲染与对话逻辑在 chat-test.js，与工作台「在线测试」共用）=================
+const CH = { lang: null };
 function aiChars(lang) { return chars().filter(c => !c.isUser).map(c => ({ key: c.key, name: cOf(lang, c.key).name, systemPrompt: cOf(lang, c.key).systemPrompt, isTimeSensitive: true })); }
 function userChar(lang) { const u = chars().find(c => c.isUser); return { key: u.key, name: cOf(lang, u.key).name }; }
 function testOf(lang) { P.tests[lang] = P.tests[lang] || { passed: false, checks: CHECKS.map(() => false), note: '', transcript: [] }; return P.tests[lang]; }
 function render3() {
-  if (!CH.lang || !pubLangs().includes(CH.lang)) { CH.lang = pubLangs().find(l => !(P.tests[l] || {}).passed) || pubLangs()[0]; CH.msgs = clone(testOf(CH.lang).transcript || []); }
-  const lang = CH.lang, t = testOf(lang), ai = aiChars(lang);
-  if (!CH.pick && ai[0]) CH.pick = ai[0].key;
-  const fb = [['rand', '🎲 随机角色先说话'], ['pick', '指定角色先说话'], ['app', '同 App（第一个 AI 角色）'], ['me', '我先说']];
-  $('#s3').innerHTML = '<div class="g3"><div><div class="card pad" style="padding:18px">' +
-    '<div class="secT">测试语言</div><select onchange="switchChatLang(this.value)">' + pubLangs().map(l => '<option value="' + l + '" ' + (l === lang ? 'selected' : '') + '>' + esc(L(l).short + ' · ' + L(l).label) + ((P.tests[l] || {}).passed ? ' ✓' : '') + '</option>').join('') + '</select>' +
-    '<div class="secT" style="margin-top:16px">谁先开口</div><div class="radio">' + fb.map(([v, n]) => '<label class="' + (CH.first === v ? 'on' : '') + '"><input type="radio" name="fb" ' + (CH.first === v ? 'checked' : '') + ' onchange="CH.first=\'' + v + '\';render3()"> ' + n + '</label>').join('') + '</div>' +
-    (CH.first === 'pick' ? '<select style="margin-top:8px" onchange="CH.pick=this.value">' + ai.map(c => '<option value="' + c.key + '" ' + (CH.pick === c.key ? 'selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select>' : '') +
-    '<div class="secT" style="margin-top:16px">对话模型（与 App 一致）</div><div class="lock">🔒 ' + esc(P.modelVersion || CFG.globalModel) + '</div><div class="lock" style="margin-top:6px">🔒 ' + esc(P.replyStrategy) + ' · temperature 0.7</div>' +
-    '<label class="row" style="margin-top:14px;font-size:13px;cursor:pointer;gap:8px"><input type="checkbox" ' + (document.body.classList.contains('notr') ? '' : 'checked') + ' onchange="document.body.classList.toggle(\'notr\',!this.checked)" style="accent-color:var(--blue)"> 显示中文对照</label>' +
-    '<div class="row" style="margin-top:14px"><button class="btn pri" style="flex:1" onclick="startChat()" ' + (CH.running ? 'disabled' : '') + '>▶ 开始新对话</button><button class="btn" onclick="resetChat()" ' + (CH.running ? 'disabled' : '') + '>清空</button></div>' +
-    '<div class="hint" style="margin-top:10px">与 App 相同：同一 systemPrompt 拼装、最近 20 条上下文、时间感知、名字前缀清洗、endpoint 降级。未模拟：贴纸、50 条摘要、@ 定向回复。</div></div></div>' +
-    '<div class="card chat"><div class="chath"><div class="stack">' + chars().map(c => avatarHTML(c.key, cOf(lang, c.key).name, 28)).join('') + '</div><div><b style="font-size:14px">' + esc((P.content[lang] || {}).title) + '</b><div class="mut" style="font-size:11.5px">' + chars().length + ' 人 · 模拟环境 · 不写入任何数据</div></div><div class="sp"></div><span class="pill p-amber">测试</span></div>' +
-    '<div class="chatb" id="chatb"></div><div class="typing" id="typing"></div>' +
-    '<div class="chatin"><input type="text" id="chatIn" placeholder="以「' + esc(userChar(lang).name) + '」身份发言…" onkeydown="if(event.key===\'Enter\'&&!event.isComposing)sendMsg()"><button class="btn pri" onclick="sendMsg()">发送</button></div></div>' +
-    '<div><div class="card pad" style="padding:18px;margin-bottom:14px"><div class="secT">消息详情 <span class="mut" style="font-weight:400">点击 AI 消息</span></div><div id="insp" class="mut">尚未选择消息</div></div>' +
-    '<div class="card pad" style="padding:18px"><div class="secT">验收 · ' + esc(L(lang).short) + (t.passed ? ' <span class="pill p-green">✓ 已通过</span>' : '') + '</div><div class="vlist">' +
+  if (!CH.lang || !pubLangs().includes(CH.lang)) CH.lang = pubLangs().find(l => !(P.tests[l] || {}).passed) || pubLangs()[0];
+  const lang = CH.lang;
+  ChatTest.init({
+    el: $('#s3'), api: W, toast, closeModal,
+    lang, langLabel: L(lang).label, modelVersion: P.modelVersion, globalModel: CFG.globalModel, replyStrategy: P.replyStrategy,
+    canTranslate: isBT(lang),
+    title: (P.content[lang] || {}).title, chars: aiChars(lang), user: userChar(lang),
+    avatar: (key, name, size) => avatarHTML(key, name, size),
+    stackHTML: () => chars().map(c => avatarHTML(c.key, cOf(lang, c.key).name, 28)).join(''),
+    messages: clone(testOf(lang).transcript || []),
+    languageSelect: { value: lang, options: pubLangs().map(l => ({ value: l, label: L(l).short + ' · ' + L(l).label + ((P.tests[l] || {}).passed ? ' ✓' : '') })) },
+    onLangChange: switchChatLang,
+    onChange: msgs => { testOf(CH.lang).transcript = msgs.slice(-60); save(); updPassBtn(); },
+    extraRight: extraRightHTML,
+  });
+  updPassBtn();
+}
+function extraRightHTML() {
+  const lang = CH.lang, t = testOf(lang);
+  return '<div class="card pad" style="padding:18px"><div class="secT">验收 · ' + esc(L(lang).short) + (t.passed ? ' <span class="pill p-green">✓ 已通过</span>' : '') + '</div><div class="vlist">' +
     CHECKS.map((c, i) => '<label><input type="checkbox" ' + (t.checks[i] ? 'checked' : '') + ' onchange="testOf(\'' + lang + '\').checks[' + i + ']=this.checked;save();updPassBtn()"> ' + c + '</label>').join('') + '</div>' +
     '<textarea style="margin-top:10px;min-height:56px" placeholder="问题备注（可复制到第 2 步「指令修改」）" oninput="testOf(\'' + lang + '\').note=this.value;save()">' + esc(t.note) + '</textarea>' +
     '<div class="row" style="margin-top:10px"><button class="btn sm" onclick="go(2)">← 返回修改</button><div class="sp"></div>' +
     (t.passed ? '<button class="btn sm" onclick="testOf(\'' + lang + '\').passed=false;save();render3();renderActbar();renderStepper()">撤销通过</button>' : '<button class="btn ok sm" id="passBtn" onclick="passTest()">本语言测试通过</button>') + '</div>' +
-    '<div class="lstat">' + pubLangs().map(l => '<div class="' + ((P.tests[l] || {}).passed ? 'ok' : (l === lang ? 'wip' : '')) + '">' + ((P.tests[l] || {}).passed ? '✓ ' : '') + esc(L(l).short) + '</div>').join('') + '</div></div></div></div>';
-  renderChat(); updPassBtn();
+    '<div class="lstat">' + pubLangs().map(l => '<div class="' + ((P.tests[l] || {}).passed ? 'ok' : (l === lang ? 'wip' : '')) + '">' + ((P.tests[l] || {}).passed ? '✓ ' : '') + esc(L(l).short) + '</div>').join('') + '</div></div>';
 }
-function updPassBtn() { const b = $('#passBtn'); if (!b) return; const t = testOf(CH.lang); const hasAI = CH.msgs.some(m => !m.isUser && !m.error); b.disabled = !(hasAI && t.checks.every(Boolean)) || CH.running; b.title = hasAI ? (t.checks.every(Boolean) ? '' : '请勾选全部验收项') : '请先进行至少一轮对话'; }
-function switchChatLang(l) { if (CH.running) return; persistTranscript(); CH.lang = l; CH.msgs = clone(testOf(l).transcript || []); CH.sel = -1; render3(); }
-function persistTranscript() { if (!CH.lang) return; testOf(CH.lang).transcript = CH.msgs.map(m => { const o = { name: m.name, key: m.key, text: m.text, isUser: m.isUser, createdAt: m.createdAt, zh: m.zh || '' }; if (m.meta) o.meta = { model: m.meta.model, ms: m.meta.ms, usage: m.meta.usage }; if (m.error) o.error = true; return o; }).slice(-60); save(); }
-function renderChat() {
-  const b = $('#chatb'); if (!b) return;
-  const lang = CH.lang;
-  let h = '<div class="sys">模拟环境 · ' + esc(L(lang).label) + ' · 与 App 相同的模型与 prompt 拼装</div>';
-  CH.msgs.forEach((m, i) => {
-    h += '<div class="msg ' + (m.isUser ? 'me' : '') + (CH.sel === i ? ' sel' : '') + (m.error ? ' err' : '') + '">' + avatarHTML(m.key, m.name, 34) + '<div class="bx"><div class="who">' + esc(m.name) + '</div>' +
-      '<div class="bub" ' + (m.isUser ? '' : 'onclick="pickMsg(' + i + ')"') + '>' + esc(m.text) + '</div>' + (m.zh ? '<div class="tr">' + esc(m.zh) + '</div>' : '') + '</div></div>';
-  });
-  b.innerHTML = h; b.scrollTop = b.scrollHeight;
-  $('#typing').textContent = CH.typing;
-}
-function resetChat() { CH.msgs = []; CH.sel = -1; persistTranscript(); renderChat(); $('#insp').innerHTML = '尚未选择消息'; updPassBtn(); }
-async function aiSay(c, first, replaceIdx) {
-  const lang = CH.lang;
-  CH.typing = c.name + ' 正在输入…'; renderChat();
-  const hist = (replaceIdx !== undefined ? CH.msgs.slice(0, replaceIdx) : CH.msgs).filter(m => !m.error);
-  let msg;
-  try {
-    const r = await W('chat', { lang, character: c, history: hist.map(m => ({ name: m.name, text: m.text, createdAt: m.createdAt })), first: !!first,
-      modelVersion: P.modelVersion, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    msg = { name: c.name, key: c.key, text: r.text, isUser: false, createdAt: Date.now(), meta: r, zh: '' };
-  } catch (e) { msg = { name: c.name, key: c.key, text: '调用失败：' + e.message, isUser: false, createdAt: Date.now(), error: true }; }
-  CH.typing = '';
-  if (replaceIdx !== undefined) CH.msgs[replaceIdx] = msg; else CH.msgs.push(msg);
-  renderChat(); persistTranscript();
-  if (!msg.error && isBT(lang)) translateMsg(msg, lang);
-  return msg;
-}
-async function translateMsg(msg, lang) { try { const r = await W('translate', { lang, text: msg.text }); msg.zh = r.text; renderChat(); persistTranscript(); } catch (e) {} }
-async function startChat() {
-  if (CH.running) return;
-  const ai = aiChars(CH.lang); if (!ai.length) return;
-  CH.msgs = []; CH.sel = -1; renderChat();
-  if (CH.first === 'me') { toast('请以玩家身份先发言'); $('#chatIn').focus(); persistTranscript(); return; }
-  const c = CH.first === 'pick' ? (ai.find(x => x.key === CH.pick) || ai[0]) : CH.first === 'app' ? ai[0] : ai[Math.floor(Math.random() * ai.length)];
-  CH.running = true; render3();
-  try { await aiSay(c, true); } finally { CH.running = false; render3(); }
-}
-function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-/// 发言顺序：逐行对照 App ChatReplyStrategies.swift
-async function sendMsg() {
-  const inp = $('#chatIn'); const text = inp.value.trim(); if (!text || CH.running) return;
-  const lang = CH.lang, u = userChar(lang), ai = aiChars(lang);
-  const me = { name: u.name, key: u.key, text, isUser: true, createdAt: Date.now(), zh: '' };
-  CH.msgs.push(me); inp.value = ''; renderChat(); persistTranscript();
-  if (isBT(lang)) translateMsg(me, lang);
-  CH.running = true; render3();
-  try {
-    if (P.replyStrategy === 'roundRobin') {
-      for (const c of shuffle(ai)) { const m = await aiSay(c); if (m.error) break; }
-    } else if (P.replyStrategy === 'randomOne') {
-      // App：默认取第一个非玩家角色；玩家消息提到谁的名字就由谁回复
-      let c = ai[0]; const hit = ai.find(x => text.includes(x.name)); if (hit) c = hit;
-      await aiSay(c);
-    } else {
-      // defaultChain：随机排序，被点名者优先；每次回复后 50% 概率由下一位接话，最多 3 轮
-      let ordered = shuffle(ai); const hit = ordered.find(x => text.includes(x.name));
-      if (hit) ordered = [hit].concat(ordered.filter(x => x !== hit));
-      let idx = 0, round = 1;
-      while (round <= 3) { const m = await aiSay(ordered[idx]); if (m.error) break; if (round < 3 && Math.random() < 0.5) { idx = (idx + 1) % ordered.length; round++; } else break; }
-    }
-  } finally { CH.running = false; render3(); }
-}
-function pickMsg(i) {
-  CH.sel = i; renderChat(); const m = CH.msgs[i]; const e = $('#insp'); e.className = '';
-  if (!m.meta || !m.meta.request) { e.innerHTML = '<dl class="kv"><dt>角色</dt><dd>' + esc(m.name) + '</dd><dt>原文</dt><dd>' + esc(m.text) + '</dd>' + (m.zh ? '<dt>中文对照</dt><dd>' + esc(m.zh) + '</dd>' : '') + (m.meta ? '<dt>模型</dt><dd>' + esc(m.meta.model) + '</dd>' : '') + '</dl><div class="hint">历史记录不含完整 prompt</div>'; return; }
-  const u = m.meta.usage || {};
-  e.innerHTML = '<dl class="kv"><dt>角色</dt><dd>' + esc(m.name) + '</dd><dt>原文</dt><dd>' + esc(m.text) + '</dd>' + (m.zh ? '<dt>中文对照</dt><dd>' + esc(m.zh) + '</dd>' : '') +
-    '<dt>模型</dt><dd>' + esc(m.meta.model) + (m.meta.fellBack ? '（已降级）' : '') + '</dd><dt>来源</dt><dd>' + esc(m.meta.modelSource) + '</dd><dt>耗时</dt><dd>' + m.meta.ms + ' ms · tokens ' + (u.prompt_tokens || '-') + ' / ' + (u.completion_tokens || '-') + '</dd>' +
-    (m.meta.raw !== m.text ? '<dt>原始输出</dt><dd>' + esc(m.meta.raw) + '</dd>' : '') + '</dl>' +
-    '<button class="btn sm" style="margin-top:12px;width:100%" onclick="showRequest(' + i + ')">查看实际发送的 messages[]</button>' +
-    '<button class="btn sm ghost" style="margin-top:4px;width:100%" onclick="retryMsg(' + i + ')" ' + (CH.running ? 'disabled' : '') + '>↻ 同上下文重试</button>';
-}
-function showRequest(i) {
-  const m = CH.msgs[i];
-  modal('<div class="mh"><h2>实际发送的请求 · ' + esc(m.name) + '</h2><p>model=' + esc(m.meta.model) + ' · temperature=' + m.meta.temperature + ' · 与 App AIService 请求体一致</p></div><div class="mb"><pre class="code">' + esc(JSON.stringify(m.meta.request, null, 2)) + '</pre></div><div class="mf"><button class="btn" onclick="navigator.clipboard.writeText(JSON.stringify(CH.msgs[' + i + '].meta.request,null,2));toast(\'已复制\')">复制</button><button class="btn pri" onclick="closeModal()">关闭</button></div>', true);
-}
-async function retryMsg(i) {
-  if (CH.running) return; const m = CH.msgs[i]; const c = aiChars(CH.lang).find(x => x.key === m.key); if (!c) return;
-  CH.running = true; render3();
-  try { const first = !CH.msgs.slice(0, i).some(x => !x.error); await aiSay(c, first, i); CH.msgs = CH.msgs.slice(0, i + 1); persistTranscript(); } finally { CH.running = false; render3(); pickMsg(i); }
-}
+function updPassBtn() { const b = $('#passBtn'); if (!b) return; const t = testOf(CH.lang); b.disabled = !(ChatTest.hasAIMsg() && t.checks.every(Boolean)) || ChatTest.isRunning(); b.title = ChatTest.hasAIMsg() ? (t.checks.every(Boolean) ? '' : '请勾选全部验收项') : '请先进行至少一轮对话'; }
+function switchChatLang(l) { if (ChatTest.isRunning()) return; CH.lang = l; render3(); }
 function passTest() {
-  const t = testOf(CH.lang); t.passed = true; t.passedAt = new Date().toISOString(); persistTranscript();
+  const t = testOf(CH.lang); t.passed = true; t.passedAt = new Date().toISOString();
   const nx = pubLangs().find(l => !(P.tests[l] || {}).passed);
   toast(nx ? '已通过 · 下一个：' + L(nx).short : '全部语言测试通过，可进入发布');
-  if (nx) { CH.lang = nx; CH.msgs = clone(testOf(nx).transcript || []); CH.sel = -1; }
+  if (nx) CH.lang = nx;
   render3(); renderActbar(); renderStepper(); saveDraftRemote(true);
 }
 

@@ -124,4 +124,26 @@ ok('publishSave：publishMaster=false 时拒绝发布中简母版', async () => 
   } finally { gh.getFile = orig; }
 });
 
+ok('inspect：Development 有记录时用回读内容，否则退回 GitHub 模板', async () => {
+  const gh = require('../lib/github'); const ck = require('../lib/cloudkit');
+  const og = gh.getFile, ot = gh.getTemplate, om = gh.getMeta, or = ck.readTemplate;
+  gh.getTemplate = async () => ({ sha: 'x', template: { title: 'GH 标题', locale: 'ja-JP', characters: [{ key: 'a', name: 'GH名', isUser: false }] } });
+  gh.getMeta = async () => ({ meta: { status: 'testing' }, sha: 'm' });
+  try {
+    ck.readTemplate = async () => ({ all: [], byType: {} });
+    const r1 = await wizard.inspect({ slug: 'demo_slug' });
+    assert.strictEqual(r1.records, null); assert.strictEqual(r1.template.title, 'GH 标题');
+    const v = x => ({ value: x });
+    const rec = o => ({ fields: o });
+    ck.readTemplate = async () => ({ all: [1, 2], byType: {
+      CD_Story: [rec({ CD_title: v('云上标题'), CD_isDeleted: v(0), CD_replyStrategy: v('randomOne') })],
+      CD_StoryLocalePack: [rec({ CD_locale: v('ko-KR'), CD_regions: v('KR'), CD_isDeleted: v(0) })],
+      CD_StoryCharacter: [rec({ CD_name: v('悟空'), CD_isUser: v(0), CD_systemPrompt: v('sp'), CD_isDeleted: v(0), CD_characterKey: v('demo_slug_wk') }),
+        rec({ CD_name: v('已下线'), CD_isUser: v(0), CD_isDeleted: v(1), CD_characterKey: v('demo_slug_old') })] } });
+    const r2 = await wizard.inspect({ slug: 'demo_slug' });
+    assert.strictEqual(r2.records.env, 'development'); assert.strictEqual(r2.records.visible, true); assert.strictEqual(r2.records.locale, 'ko-KR');
+    assert.strictEqual(r2.records.characters.length, 1); assert.strictEqual(r2.records.template.fields.CD_title.value, '云上标题');
+  } finally { gh.getFile = og; gh.getTemplate = ot; gh.getMeta = om; ck.readTemplate = or; }
+});
+
 (async () => { for (const [name, fn] of queue) { await fn(); n++; console.log('OK   ' + name); } console.log('\n' + n + ' 项通过'); })().catch(e => { console.error('FAIL', e); process.exit(1); });
