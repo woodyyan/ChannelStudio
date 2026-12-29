@@ -193,4 +193,23 @@ ok('legacy：存量频道转模板 + 原 recordName 写入 + 校验放宽旧资�
   assert.ok(!validateTemplate(modern).ok);                                            // 非存量仍要求 URL
 });
 
+ok('cloudkit.queryAll：按 continuationMarker 翻页取全量', async () => {
+  const ck = require('../lib/cloudkit');
+  const orig = global.fetch; const bodies = [];
+  const keep = { ...process.env };
+  const crypto = require('crypto');
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  Object.assign(process.env, { CK_CONTAINER: 'iCloud.test', CK_KEY_ID: 'k', CK_PRIVATE_KEY_PEM: privateKey.export({ type: 'sec1', format: 'pem' }) });
+  const page = (n, from, marker) => ({ records: Array.from({ length: n }, (_, i) => ({ recordName: 'r' + (from + i), fields: { a: { value: 1 } } })), ...(marker ? { continuationMarker: marker } : {}) });
+  global.fetch = async (url, init) => { const b = JSON.parse(init.body); bodies.push(b);
+    const d = !b.continuationMarker ? page(100, 0, 'm1') : b.continuationMarker === 'm1' ? page(100, 100, 'm2') : page(37, 200);
+    return { ok: true, status: 200, text: async () => JSON.stringify(d) }; };
+  try {
+    const rows = await ck.queryAll('CD_StoryCharacter', 'development');
+    assert.strictEqual(rows.length, 237); assert.strictEqual(bodies.length, 3);
+    assert.strictEqual(bodies[1].continuationMarker, 'm1'); assert.strictEqual(bodies[2].continuationMarker, 'm2');
+    assert.strictEqual(new Set(rows.map(r => r.recordName)).size, 237);
+  } finally { global.fetch = orig; Object.keys(process.env).forEach(k => { if (!(k in keep)) delete process.env[k]; }); Object.assign(process.env, keep); }
+});
+
 (async () => { for (const [name, fn] of queue) { await fn(); n++; console.log('OK   ' + name); } console.log('\n' + n + ' 项通过'); })().catch(e => { console.error('FAIL', e); process.exit(1); });
