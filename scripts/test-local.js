@@ -200,4 +200,29 @@ const partial = summarizeRecords([aStory(0), aPack(0)], 'alice_wonderland', true
 assert.equal(partial.unknown, true); assert.equal(partial.visible, false, '查询失败不得误判可显示');
 console.log('OK  双记录可见性判定 / 缺记录 / partial 降级');
 
+// ---- 模板 vs Development 漂移（防保存未写入就发布旧版）----
+const { templateDrift } = require('../lib/studio');
+function devFromOps(ops, mutate) {
+  const all = ops.map(o => JSON.parse(JSON.stringify(o.record)));
+  if (mutate) mutate(all);
+  const byType = {}; all.forEach(r => { (byType[r.recordType] = byType[r.recordType] || []).push(r); });
+  ['CD_Story','CD_StoryCharacter','CD_Playbook','CD_EventAgent','CD_StoryLocalePack'].forEach(t => { byType[t] = byType[t] || []; });
+  return { all, byType, names: new Set(all.map(r => r.recordName)) };
+}
+const driftOps = buildOperations(sample, { number: 9, isDeleted: 0, now: 111 });
+assert.equal(templateDrift(sample, { status: 'testing' }, devFromOps(driftOps)).drift, false, '已写入版不应报漂移（CD_createdAt 忽略）');
+const renamed = JSON.parse(JSON.stringify(sample)); renamed.title = '新标题';
+const dRenamed = templateDrift(renamed, { status: 'testing' }, devFromOps(driftOps));
+assert.equal(dRenamed.drift, true, '改名未写入应报漂移');
+assert.equal(dRenamed.templateTitle, '新标题');
+assert(dRenamed.diff.some(x => x.fields.includes('CD_title')), '漂移应指出 CD_title');
+const dMissing = templateDrift(sample, { status: 'testing' }, devFromOps(driftOps.slice(1)));
+assert.equal(dMissing.drift, true, 'dev 缺记录应报漂移');
+const dExtra = templateDrift(sample, { status: 'testing' }, devFromOps(driftOps, all =>
+  all.push({ recordType: 'CD_StoryCharacter', recordName: 'char_old', fields: {} })));
+assert.equal(dExtra.drift, false, 'dev 多余记录只提示不拦截');
+assert.equal(dExtra.extra.length, 1);
+console.log('OK  模板漂移比对：一致不报 / 改名未写入拦截 / 缺记录拦截 / 多余记录不拦截');
+
+
 console.log('\n全部本地自测通过');

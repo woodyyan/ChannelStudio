@@ -25,7 +25,8 @@ module.exports = wrap(async (req, res) => {
   }
   // 每次保存都补写 meta.updatedAt，供工作台「更新时间 + 版本」显示；status 仅在传入时变更
   const m = await gh.getMeta(slug);
-  const nextMeta = { ...m.meta, updatedAt: new Date().toISOString() };
+  const nowIso = new Date().toISOString();
+  const nextMeta = { ...m.meta, updatedAt: nowIso, lastSavedAt: nowIso };
   if (status === 'draft' || status === 'testing') nextMeta.status = status;
   await gh.putMeta(slug, nextMeta, m.sha, actor);
   if (status === 'draft' || status === 'testing') {

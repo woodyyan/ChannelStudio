@@ -105,6 +105,14 @@ async function load() {
   try {
     const r = await api('/api/wizard', { action: 'inspect', slug: SLUG });
     TPL = r.template; DATA = r.records ? fromRecords(r.records) : fromTemplate(r.template, r.meta);
+    if (r.drift && r.drift.drift) {
+      const b = document.createElement('div');
+      b.className = 'callout warn';
+      b.textContent = '⚠ 当前显示 Development 已写入版，模板有未写入的修改（' + r.drift.diffCount + ' 条记录不一致）' +
+        (r.drift.templateTitle !== r.drift.devTitle ? '：模板标题「' + r.drift.templateTitle + '」≠ Development 标题「' + (r.drift.devTitle || '（无）') + '」' : '') +
+        '。请先在工作台「重新写入 Development」再测试/发布。';
+      $('#warn').appendChild(b);
+    }
     document.title = (DATA.title || SLUG) + ' · 在线测试';
     render();
   } catch (e) { $('#warn').innerHTML = '<div class="callout err">加载失败：' + esc(e.message) + '</div>'; }

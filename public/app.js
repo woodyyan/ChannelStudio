@@ -301,6 +301,9 @@ function primaryAction(t) {
   const dev = visEnv(t, 'dev');
   const devVisible = !!(dev && dev.visible);
   const s = esc(t.slug);
+  if (t.needsApply && st !== 'draft') return { label: '重新写入 Development', act: "applyFromWorkbench('" + s + "')",
+    secondary: st === 'published' ? { label: '重新发布', act: "goToPublish('" + s + "','public')" }
+      : st === 'beta' ? { label: '转为公开', act: "goToPublish('" + s + "','public')" } : undefined };
   if (st === 'published') return { label: '重新发布', act: "goToPublish('" + s + "','public')" };
   if (st === 'beta') return { label: '转为公开', act: "goToPublish('" + s + "','public')",
     secondary: { label: '重新发布测试版', act: "goToPublish('" + s + "','beta')" } };
@@ -888,7 +891,7 @@ function syncStatusHint() {
   const hint = $('#edStateHint');
   if (!hint) return;
   hint.textContent = isPublished
-    ? (cur === 'beta' ? '测试可见模板：保存不会改状态，改完重新发布测试版或转为公开' : '已发布模板：保存不会改状态，需重新发布')
+    ? (cur === 'beta' ? '测试可见模板：保存不会改状态，改完需先重新写入 Development，再重新发布测试版或转为公开' : '已发布模板：保存不会改状态，改完需先重新写入 Development 再重新发布')
     : (st === 'testing'
       ? '下次写入 Development：CD_isDeleted=0，数据层可显示'
       : '下次写入 Development：CD_isDeleted=1，App 列表隐藏');
@@ -1029,12 +1032,18 @@ async function loadStatus() {
     const betaProd = !!(d.prodEnv && d.prodEnv.betaVisible);
     $('#pubSummary').textContent = '内容语言 ' + (t ? t.locale : 'zh-Hans') + ' · Development ' + d.devCount + ' 条（' + devVis + '） · Production ' + d.prodCount + ' 条' +
       (betaProd ? '（测试可见）' : '') + ' · 差异 ' + realDiff + ' 处' + (d.diff.length > realDiff ? '（另有 ' + (d.diff.length - realDiff) + ' 处预期差异：测试隐藏）' : '');
-    $('#pubState').textContent = d.consistent ? (betaProd ? '测试可见 · 两端一致' : '两端一致') : '待发布';
-    $('#pubState').className = 'pill ' + (d.consistent ? (betaProd ? 'p-purple' : 'p-green') : 'p-amber');
-    $('#diffList').innerHTML = d.diff.length ? d.diff.map(x =>
+    $('#pubState').textContent = d.needsApply ? '待写入 Development' : (d.consistent ? (betaProd ? '测试可见 · 两端一致' : '两端一致') : '待发布');
+    $('#pubState').className = 'pill ' + (d.needsApply ? 'p-amber' : d.consistent ? (betaProd ? 'p-purple' : 'p-green') : 'p-amber');
+    const tplDiffHTML = (d.templateDiff && d.templateDiff.length)
+      ? '<div class="diffrow mod"><div class="t"><span class="pill p-amber">待写入</span> 模板有未写入 Development 的修改（' + d.templateDiff.length + ' 条记录）</div>' +
+        '<div class="d">发布复制的是 Development 已写入版，请先重新写入 Development。' +
+        (d.templateTitle !== d.devTitle ? '模板标题「' + esc(d.templateTitle) + '」≠ Development 标题「' + esc(d.devTitle || '（无）') + '」。' : '') +
+        d.templateDiff.slice(0, 5).map(x => esc(x.recordName) + (x.fields && x.fields.length ? '（' + esc(x.fields.join('、')) + '）' : '')).join('；') + '</div></div>'
+      : '';
+    $('#diffList').innerHTML = tplDiffHTML + (d.diff.length ? d.diff.map(x =>
       '<div class="diffrow ' + (x.kind === '新增' ? 'add' : 'mod') + '"><div class="t"><span class="pill ' + (x.expected ? 'p-purple' : x.kind === '新增' ? 'p-green' : 'p-amber') + '">' + x.kind + '</span> ' + esc(x.recordName) + '</div>' +
       '<div class="d">' + esc(x.field) + ' · dev: ' + esc(x.dev) + ' / prod: ' + esc(x.prod) + '</div></div>').join('')
-      : '<div class="diffrow lock"><div class="t">两端一致，无差异</div><div class="d">无需发布</div></div>';
+      : (tplDiffHTML ? '' : '<div class="diffrow lock"><div class="t">两端一致，无差异</div><div class="d">无需发布</div></div>'));
   } catch (e) { notice('error', '读取状态失败：' + e.message); }
 }
 function openConfirm() {
@@ -1046,6 +1055,11 @@ function openConfirm() {
       (S.status && S.status.devVisible === true ? '<span class="pill p-green">可显示（数据层）</span>'
         : (S.status && S.status.devVisible === false ? '<span class="pill p-amber">隐藏（草稿）· 请先定稿并写入 Development</span>'
           : '<span class="pill p-gray">未知 · 请刷新 diff</span>')) + '</td></tr>' +
+    '<tr><td style="padding:7px 0;border:0">将发布的标题</td><td style="padding:7px 0;border:0"><b>' + esc((S.status && S.status.devTitle) || '（Development 无记录）') + '</b>' +
+      (S.status && S.status.templateTitle && S.status.templateTitle !== S.status.devTitle
+        ? ' <span class="pill p-amber">模板标题「' + esc(S.status.templateTitle) + '」尚未写入</span>' : '') + '</td></tr>' +
+    (S.status && S.status.needsApply
+      ? '<tr><td colspan="2" style="padding:7px 0;border:0"><span class="pill p-amber">⚠ 模板有未写入 Development 的修改，发布会被服务端拦截，请先重新写入 Development</span></td></tr>' : '') +
     '<tr><td style="padding:7px 0;border:0">数据来源</td><td style="padding:7px 0;border:0">服务端从 Development 回读</td></tr>';
   // 模式预选：入口按钮带 mode 时用入口的；否则默认 beta，已公开的默认 public 防误隐藏线上频道。
   const t = S.templates.find(x => x.slug === slug);
@@ -1059,7 +1073,9 @@ function openConfirm() {
 function closeConfirm() { $('#confirmMask').classList.remove('on'); }
 function checkConfirm() {
   const devVisible = !!(S.status && S.status.devVisible === true);
-  $('#pubbtn').disabled = !($('#ckok').checked && devVisible);
+  const needsApply = !!(S.status && S.status.needsApply);
+  $('#pubbtn').disabled = !($('#ckok').checked && devVisible && !needsApply);
+  if (needsApply) $('#pubbtn').textContent = '请先重新写入 Development';
 }
 async function doPublish() {
   if (S.busy) { toast('正在处理中，请稍候'); return; }
