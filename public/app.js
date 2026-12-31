@@ -3,7 +3,7 @@
 const SAMPLE_ID = 'qiqi_world_reference'; // 与 lib/config.js 的 sampleId 保持一致
 const LOCALE_LABELS = { 'zh-Hans': '简体中文', 'zh-Hant': '繁体中文（港/台/澳）', 'en-US': '英文（美国）', 'ja-JP': '日文', 'ko-KR': '韩文' };
 const DEFAULT_LOCALES = ['zh-Hans', 'zh-Hant', 'en-US', 'ja-JP', 'ko-KR'];
-const S = { user: null, container: '', uploadSpec: null, activeChar: 0, templates: [], cur: { slug: null, sha: null, meta: null }, preview: null, status: null, stage: null, savedSnapshot: null, publishMode: null };
+const S = { user: null, container: '', uploadSpec: null, activeChar: 0, templates: [], cur: { slug: null, sha: null, meta: null }, status: null, stage: null, savedSnapshot: null, formalSlug: null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const val = id => (document.getElementById(id) || {}).value || '';
@@ -66,9 +66,7 @@ function hideProgress() {
   const box = $('#progressBox'); if (box) box.style.display = 'none';
 }
 function showLogin() { $('#loginMask').classList.add('on'); }
-/* ---------- 导航：工作台 / 看板为平级页；编辑·校验与写入·发布是剧本工作区的三阶段 ---------- */
-const STAGES = { edit: 2, check: 3, publish: 4 };
-const STAGE_OF_SCREEN = { 2: 'edit', 3: 'check', 4: 'publish' };
+/* ---------- 导航：工作台 / 编辑 / 看板（无三阶段流水线） ---------- */
 let _hashGuard = false;
 function setHash(h) {
   if (location.hash === h) return;
@@ -87,125 +85,77 @@ function guardDirty(next) {
   _pendingNav = next;
   $('#dirtyMask').classList.add('on');
 }
-async function dirtyChoice(choice) {
+function dirtyChoice(choice) {
   $('#dirtyMask').classList.remove('on');
   const next = _pendingNav; _pendingNav = null;
-  if (choice === 'stay' || !next) return;
-  if (choice === 'save') { if (!(await saveTemplate())) return; }
-  if (choice === 'discard') markClean();
+  if (choice === 'stay' || !next) { if (S.cur.slug) setHash('#/story/' + encodeURIComponent(S.cur.slug) + '/edit'); return; }
+  if (choice === 'discard') { S.savedSnapshot = null; S.cur = { slug: null, sha: null, meta: null }; }
   next();
 }
 function showScreen(n) {
-  $$('.screen').forEach(s => s.classList.remove('on'));
+  if (n === 3 || n === 4) n = 2; // 旧校验/发布页已移除
+  $$('.screen').forEach(x => x.classList.remove('on'));
   $('#s' + n).classList.add('on');
-  const inWs = n >= 2 && n <= 4;
+  const inWs = n === 2;
   $('#wsBar').style.display = inWs ? '' : 'none';
   $$('.navi').forEach(x => x.classList.toggle('on', x.dataset.go === String(inWs ? 1 : n)));
-  S.stage = STAGE_OF_SCREEN[n] || null;
+  S.stage = inWs ? 'edit' : null;
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (inWs) { renderWsBar(); renderGuides(); }
 }
 function go(n, opts) {
-  n = Number(n);
+  n = Number(n); if (n === 3 || n === 4) n = 2;
   const run = () => {
     showScreen(n);
     if (n === 1) { setHash('#/workbench'); loadTemplates().catch(e => toast(e.message)); }
     if (n === 5) { setHash('#/dashboard'); loadDashboard(); }
-    if (n >= 2 && n <= 4) {
-      setHash('#/story/' + encodeURIComponent(S.cur.slug || 'new') + '/' + S.stage);
-      if (n === 4) loadStatus();
-    }
+    if (n === 2) setHash('#/story/' + encodeURIComponent(S.cur.slug || 'new') + '/edit');
   };
-  // 离开工作区（回工作台/看板）时拦截未保存修改；阶段间切换 DOM 常驻不拦截
   if (!(opts && opts.force) && (n === 1 || n === 5) && S.stage) guardDirty(run);
   else run();
 }
 $$('.navi').forEach(el => el.addEventListener('click', () => go(el.dataset.go)));
-function defaultStage(t) {
-  const st = (t && t.meta.status) || 'draft';
-  if (st === 'draft') return 'edit';
-  if (st === 'beta' || st === 'published') return 'publish';
-  const dev = t ? visEnv(t, 'dev') : null;
-  return (dev && dev.visible) ? 'publish' : 'check';
-}
-async function openWorkspace(slug, stage, mode) {
-  if (mode !== undefined) S.publishMode = mode;
+async function openWorkspace(slug) {
   const enter = async () => {
-    if (S.cur.slug !== slug || !S.savedSnapshot) {
-      const ok = await openTemplate(slug, stage || undefined, true);
-      if (!ok) return;
-    } else {
-      go(STAGES[stage || defaultStage(curTemplate())], { force: true });
-    }
-    if (S.stage === 'check' && (!S.preview || S.previewSlug !== slug)) doPreview();
+    if (S.cur.slug !== slug || !S.savedSnapshot) await openTemplate(slug);
+    else go(2, { force: true });
   };
   if (S.cur.slug && S.cur.slug !== slug) guardDirty(enter);
   else enter();
-}
-function switchStage(stage) {
-  if (!S.cur.slug && stage !== 'edit') { toast('请先保存模板，再进入下一步'); return; }
-  go(STAGES[stage], { force: true });
-  if (stage === 'check' && (!S.preview || S.previewSlug !== S.cur.slug)) doPreview();
-}
-function stageStates() {
-  const t = curTemplate();
-  const st = (t && t.meta.status) || (S.cur.meta && S.cur.meta.status) || 'draft';
-  const dev = t ? visEnv(t, 'dev') : null, prod = t ? visEnv(t, 'prod') : null;
-  const dirty = isDirty();
-  const bad = localChecks(collectTemplate()).filter(c => !c.ok).length;
-  const edit = dirty ? ['warn', '未保存'] : (st === 'draft' ? ['todo', '草稿'] : ['done', st === 'testing' ? '已定稿' : st === 'beta' ? '测试可见' : '已发布']);
-  let check;
-  if (bad) check = ['bad', '校验未过 ' + bad + ' 项'];
-  else if (dev && dev.count > 0) check = dev.visible ? ['done', '已写入 · 可显示（数据层）'] : ['warn', '已写入 · 隐藏（草稿）'];
-  else check = ['todo', '未写入'];
-  let pub;
-  if (S.status && S.status.betaHashMismatch && st === 'beta') pub = ['warn', '内容已变更，待重新发布'];
-  else if (st === 'published') pub = ['done', '已公开'];
-  else if (st === 'beta') pub = ['beta', '测试可见'];
-  else if (prod && prod.count > 0) pub = ['warn', '隐藏'];
-  else pub = ['todo', '未发布'];
-  return { edit, check, publish: pub, bad, st, devVisible: !!(dev && dev.visible) };
 }
 function renderWsBar() {
   const bar = $('#wsBar'); if (!bar || bar.style.display === 'none') return;
   const t = curTemplate();
   $('#wsTitle').textContent = (t && t.title) || val('f_title') || '新建模板';
-  $('#wsSlug').textContent = S.cur.slug || '未保存';
-  $('#wsBadge').innerHTML = t ? stateBadge(t) : '<span class="pill p-gray">草稿</span>';
-  const ss = stageStates();
-  const defs = [['edit', '① 编辑'], ['check', '② 校验与写入'], ['publish', '③ 发布']];
-  $('#wsStages').innerHTML = defs.map(([k, label], i) => {
-    const [cls, txt] = ss[k];
-    return (i ? '<span class="stage-arrow">→</span>' : '') +
-      '<button class="stage-step ' + cls + (S.stage === k ? ' cur' : '') + '" onclick="switchStage(\'' + k + '\')">' +
-      '<span class="stage-dot"></span><span class="stage-name">' + label + '</span><span class="stage-sub">' + esc(txt) + '</span></button>';
-  }).join('');
+  $('#wsSlug').textContent = S.cur.slug || '未发布';
+  $('#wsBadge').innerHTML = t ? stateBadge(t) : '<span class="pill p-gray">未发布</span>';
+  const bad = localChecks(collectTemplate()).filter(c => !c.ok).length;
+  $('#wsStages').innerHTML = '<span class="stage-step ' + (bad ? 'bad' : isDirty() ? 'warn' : 'done') + '"><span class="stage-dot"></span><span class="stage-name">编辑</span><span class="stage-sub">' +
+    esc(bad ? '校验未过 ' + bad + ' 项' : isDirty() ? '有未同步修改' : '校验通过') + '</span></span>';
+  syncReleaseButtons();
 }
 function renderGuides() {
-  const ss = stageStates();
-  const g2 = $('#nextBar2'), g3 = $('#nextBar3');
-  if (g2) g2.innerHTML = ss.bad
-    ? '<span>校验还有 ' + ss.bad + ' 项未通过，修正后可进入下一步。</span><button class="btn" disabled>下一步：校验与写入 →</button>'
-    : '<span>' + (isDirty() ? '有未保存修改，预览前会自动保存。' : '校验通过，可以预览将写入的内容。') + '</span><button class="btn pri" onclick="doPreview()">下一步：校验与写入 →</button>';
-  if (g3) {
-    if (ss.st === 'draft') g3.innerHTML = '<span>当前是草稿，写入后隐藏；定稿并写入后才能发布。</span><button class="btn" onclick="switchStage(\'edit\')">← 回编辑定稿</button>';
-    else if (ss.devVisible) g3.innerHTML = '<span>Development 已可显示（数据层），可以发布。</span><button class="btn pri" onclick="switchStage(\'publish\')">下一步：发布 →</button>';
-    else g3.innerHTML = '<span>先写入 Development 并确认可显示，再进入发布。</span><button class="btn" disabled>下一步：发布 →</button>';
-  }
+  const g2 = $('#nextBar2'); if (!g2) return;
+  const bad = localChecks(collectTemplate()).filter(c => !c.ok).length;
+  const act = editorAction();
+  g2.innerHTML = bad
+    ? '<span>校验还有 ' + bad + ' 项未通过，修正后可' + act.label + '。</span><button class="btn" disabled>' + act.label + '</button>'
+    : '<span>' + esc(act.hint) + '</span><button class="btn pri" onclick="doRelease()" ' + (act.disabled ? 'disabled title="仅发布者可灰度/发布"' : '') + '>' + act.label + '</button>';
+  syncReleaseButtons();
 }
 async function applyHash() {
   const h = location.hash || '#/workbench';
   const m = h.match(/^#\/story\/([^/]+)\/(edit|check|publish)$/);
-  if (h === '#/dashboard') { go(5, { force: true }); return; }
+  if (h === '#/dashboard') { go(5); return; }
   if (m) {
     const slug = decodeURIComponent(m[1]);
     if (slug === 'new') { if (!S.stage) newTemplate(); return; }
     await loadTemplates().catch(() => {});
     if (!S.templates.some(t => t.slug === slug)) { toast('剧本不存在：' + slug); go(1, { force: true }); return; }
-    openWorkspace(slug, m[2]);
+    openWorkspace(slug); // 旧 check/publish 路由一律落到编辑页
     return;
   }
-  go(1, { force: true });
+  go(1);
 }
 window.addEventListener('hashchange', () => { if (!_hashGuard) applyHash(); });
 
@@ -228,7 +178,6 @@ async function bootstrap() {
   $('#f_locale').innerHTML = S.locales.map(l => '<option value="' + esc(l) + '">' + esc(l) + ' · ' + esc(LOCALE_LABELS[l] || l) + '</option>').join('');
   initImageFields();
   $('#containerName').textContent = m.container;
-  $('#previewContainer').textContent = m.container;
   $('#who').textContent = (m.user && m.user.name || '–').slice(0, 1).toUpperCase();
   if (!m.user) { showLogin(); return; }
   await loadTemplates();
@@ -241,23 +190,36 @@ function visEnv(t, key) {
   const v = S.visibility && S.visibility[t.slug];
   return v && v[key] ? v[key] : null;
 }
+/// 三状态：以 Production 双门为准（与 lib/visibility.js releaseState 同口径）。
+function channelState(t) {
+  const env = visEnv(t, 'prod');
+  if (!env || env.unknown || env.gateConflict) return 'error';
+  if (!env.count && !env.storySeen && !env.packSeen) return 'unpublished';
+  if (!env.storySeen) return 'error';
+  if (!env.packSeen) {
+    if (!t.legacy) return 'error';
+    return env.storyHidden ? 'beta' : 'published';
+  }
+  if (env.storyHidden && env.packHidden) return 'beta';
+  if (!env.storyHidden && !env.packHidden) return 'published';
+  return 'error';
+}
+const STATE_LABEL = { unpublished: '未发布', beta: '灰度中', published: '已发布', error: '状态异常' };
 function stateBadge(t) {
-  const st = t.meta.status || 'draft';
-  if (st === 'published') return '<span class="pill p-green">已发布</span>';
-  if (st === 'beta') return '<span class="pill p-purple">测试可见</span>';
-  if (st === 'testing') return '<span class="pill p-amber">已定稿 · 写入后可显示</span>';
-  return '<span class="pill p-gray">草稿 · 写入后隐藏</span>';
+  const st = channelState(t);
+  const cls = st === 'published' ? 'p-green' : st === 'beta' ? 'p-purple' : st === 'error' ? 'p-red' : 'p-gray';
+  const env = visEnv(t, 'prod');
+  const label = st === 'error' && env && env.unknown ? '读取失败' : STATE_LABEL[st];
+  return '<span class="pill ' + cls + '">' + label + '</span>';
 }
-function visBadge(env, key) {
-  if (!env) return '<span class="pill p-gray">— · 非工作室模板</span>';
-  if (env.unknown) return '<span class="pill p-gray">未知（读取失败）</span>';
-  if (!env.count) return '<span class="pill p-gray">' + (key === 'prod' ? '未发布' : '未写入') + '</span>';
-  if (env.visible) return '<span class="pill p-green">可显示（数据层）</span>';
-  if (key === 'prod' && env.betaVisible) return '<span class="pill p-purple">测试可见</span>';
-  return '<span class="pill p-amber">' + (key === 'prod' ? '隐藏' : '隐藏（草稿）') + '</span>';
+/// 有未同步修改：模板保存晚于上次写入，或写入晚于上次发布。
+function hasUnsynced(t) {
+  if (t.needsApply) return true;
+  if (channelState(t) === 'beta' && !(t.meta && t.meta.lastPublished)) return true;
+  const applied = Date.parse((t.meta && t.meta.lastApplied) || '');
+  const published = Date.parse((t.meta && t.meta.lastPublished) || '');
+  return !isNaN(applied) && !isNaN(published) && applied > published;
 }
-/// 「保存到哪里」列：更新时间 + 版本。updatedAt 为保存/写入/发布时补写；
-/// 存量模板无 updatedAt 时回退最近一次写入/发布时间，都没有只显示版本。
 function updatedLine(t) {
   const v = 'v' + ((t.meta && t.meta.version) || 0);
   const times = [t.meta && t.meta.updatedAt, t.meta && t.meta.lastPublished, t.meta && t.meta.lastApplied]
@@ -267,49 +229,17 @@ function updatedLine(t) {
   const p = n => String(n).padStart(2, '0');
   return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · ' + v;
 }
-function envLine(env, t, key) {
-  const hasMeta = key === 'prod' ? !!t.meta.lastPublished : !!t.meta.lastApplied;
-  const v = t.meta.version || 0;
-  let head;
-  if (env && env.unknown) head = '读取失败';
-  else if (env && env.count > 0) head = (key === 'prod' ? (env.betaVisible ? '已发布（测试可见）' : '已发布') : '已写入') + (hasMeta ? ' v' + v : '') + ' · ' + env.count + ' 条';
-  else head = key === 'prod' ? '未发布' : '未写入';
-  if (env && (env.locale || env.regions)) {
-    head += '<div class="vis-note">' + esc(env.locale || '—') + (env.regions ? ' · ' + esc(env.regions) : '') + '</div>';
-  }
-  return head + '<div class="vis-note">' + visBadge(env, key) + '</div>';
-}
-function pipelineHTML(t) {
-  const dev = visEnv(t, 'dev'), prod = visEnv(t, 'prod');
-  const saved = !!t.sha;
-  const written = !!(dev && dev.count > 0) || !!t.meta.lastApplied;
-  const devVisible = !!(dev && dev.visible);
-  const prodWritten = !!(prod && prod.count > 0) || !!t.meta.lastPublished;
-  const prodVisible = !!(prod && prod.visible) || (prodWritten && !prod);
-  const cls = [
-    saved ? 'done' : 'todo',
-    written ? (devVisible ? 'done' : 'warn') : 'todo',
-    devVisible ? 'done' : 'todo',
-    prodVisible ? 'live' : (prodWritten ? 'warn' : 'todo'),
-  ];
-  return '<div class="pipe" title="① 保存模板 ② 写入 Development ③ 定稿可显示 ④ 发布 Production">' +
-    cls.map(c => '<i class="' + c + '"></i>').join('') + '</div>' +
-    '<div class="vis-note">保存 / 写入 / 可显示 / 上线</div>';
-}
+function isPublisher() { return !!(S.user && S.user.role === 'publisher'); }
 function primaryAction(t) {
-  const st = t.meta.status || 'draft';
-  const dev = visEnv(t, 'dev');
-  const devVisible = !!(dev && dev.visible);
+  const st = channelState(t);
   const s = esc(t.slug);
-  if (t.needsApply && st !== 'draft') return { label: '重新写入 Development', act: "applyFromWorkbench('" + s + "')",
-    secondary: st === 'published' ? { label: '重新发布', act: "goToPublish('" + s + "','public')" }
-      : st === 'beta' ? { label: '转为公开', act: "goToPublish('" + s + "','public')" } : undefined };
-  if (st === 'published') return { label: '重新发布', act: "goToPublish('" + s + "','public')" };
-  if (st === 'beta') return { label: '转为公开', act: "goToPublish('" + s + "','public')",
-    secondary: { label: '重新发布测试版', act: "goToPublish('" + s + "','beta')" } };
-  if (st === 'draft') return { label: '定稿并写入 Development', act: "finalizeAndApply('" + s + "')" };
-  if (!devVisible) return { label: '写入 Development（定稿）', act: "applyFromWorkbench('" + s + "')" };
-  return { label: '发布为测试可见', act: "goToPublish('" + s + "','beta')" };
+  const dis = isPublisher() ? '' : ' disabled title="仅发布者可灰度/发布"';
+  if (st === 'error') return { label: '状态异常', act: '', disabled: ' disabled' };
+  if (st === 'unpublished') return { label: '开始灰度', act: "startGray('" + s + "')", disabled: dis };
+  if (st === 'beta') return hasUnsynced(t)
+    ? { label: '更新灰度版', act: "updateChannel('" + s + "','beta')", disabled: dis }
+    : { label: '正式发布', act: "openFormalPublish('" + s + "')", disabled: dis };
+  return { label: '更新已发布版', act: "updateChannel('" + s + "','public')", disabled: dis };
 }
 async function loadTemplates() {
   const [d, vis] = await Promise.all([
@@ -323,15 +253,13 @@ async function loadTemplates() {
   const notice = $('#visNotice');
   if (notice) {
     notice.style.display = S.visibilityPartial ? '' : 'none';
-    notice.textContent = '云端可见性暂时无法读取，仅显示模板层状态；编辑、导出、写入与发布仍可用。';
+    notice.textContent = '云端状态暂时无法读取，相关频道显示「读取失败」且主按钮禁用；编辑、导出仍可用。';
   }
-  const draft = S.templates.filter(t => (t.meta.status || 'draft') === 'draft').length;
-  const devVisible = S.templates.filter(t => { const e = visEnv(t, 'dev'); return e && e.visible; }).length;
-  const prodVisible = S.templates.filter(t => { const e = visEnv(t, 'prod'); return e && e.visible; }).length;
+  const countState = st => S.templates.filter(t => channelState(t) === st).length;
   $('#kpis').innerHTML = [
-    [S.templates.length, '模板总数'], [draft, '草稿模板'],
-    [devVisible, 'Development 可显示（数据层）'], [prodVisible, 'Production 可显示（数据层）'],
-    [S.templates.filter(t => t.playbooks).length, '启用 Playbook'],
+    [S.templates.length, '频道总数'], [countState('unpublished'), '未发布'],
+    [countState('beta'), '灰度中'], [countState('published'), '已发布'],
+    [countState('error'), '状态异常'],
   ].map(([v, k]) => '<div class="card kpi"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>').join('');
   renderTplTable();
   const sel = $('#dashSlug');
@@ -341,6 +269,8 @@ async function loadTemplates() {
     if (keep && S.templates.some(t => t.slug === keep)) sel.value = keep;
   }
   renderWsBar(); renderGuides();
+  const cur = curTemplate();
+  if (cur) { $('#edStatus').textContent = STATE_LABEL[channelState(cur)] + ' · v' + ((cur.meta && cur.meta.version) || 0); syncStatusHint(); }
   loadLegacy();
 }
 let _legacyBusy = false;
@@ -353,7 +283,7 @@ async function loadLegacy() {
     box.style.display = '';
     box.innerHTML = '<div style="padding:16px 20px"><div class="sechd"><h3>CloudKit 存量频道</h3><span class="pill p-gray">' + items.length + ' 个 · 未导入 ' + todo.length + '</span><div class="sp"></div>' +
       (todo.length ? '<button class="btn sm pri" onclick="importLegacy(null)" ' + (_legacyBusy ? 'disabled' : '') + '>全部导入（' + todo.length + '）</button>' : '') + '</div>' +
-      '<div class="hint" style="margin-bottom:10px">早期直接写入 CloudKit 的频道（记录名为 UUID），导入后出现在上方列表中可编辑；写入时原地更新原记录，不新建频道。Development 与 Production 都读，同一记录只算一个频道。</div>' +
+      '<div class="hint" style="margin-bottom:10px">早期直接写入 CloudKit 的频道（记录名为 UUID），导入后出现在上方列表中可编辑；灰度/发布时原地更新原记录，不新建频道。状态按 Production 记录判定（存量无语言包时按 Story 单门）。</div>' +
       '<table><tr><th>频道</th><th>语言</th><th>角色 / 章节</th><th>所在环境</th><th></th></tr>' + items.map(x => '<tr><td><b>' + esc(x.title || x.storyName) + '</b> <span class="mono">' + esc(x.storyName) + '</span></td><td><span class="pill p-blue">' + esc(x.locale) + '</span></td><td>' + x.characters + ' / ' + x.playbooks + '</td><td>' + (x.envs || []).map(e => '<span class="pill ' + (e === 'production' ? 'p-green' : 'p-blue') + '">' + esc(e) + '</span>').join(' ') + '</td><td>' + (x.imported ? '<span class="pill p-green">✓ 已导入</span>' : '<button class="btn sm" onclick="importLegacy([\'' + esc(x.storyName) + '\'])"' + (_legacyBusy ? ' disabled' : '') + '>导入</button>') + '</td></tr>').join('') + '</table></div>';
   } catch (e) { box.style.display = ''; box.innerHTML = '<div style="padding:14px 20px" class="hint">CloudKit 存量频道读取失败：' + esc(e.message) + '</div>'; }
 }
@@ -364,7 +294,7 @@ async function importLegacy(names) {
 }
 // ---------- 工作台列表：按语言分组 / 状态筛选 / 搜索 / 排序（纯前端，偏好存 localStorage）----------
 const TPL_VIEW_KEY = 'cs:tplView';
-const TPL_STATUS = { draft: '草稿', testing: '已定稿', beta: '测试可见', published: '已发布' };
+const TPL_STATUS = { unpublished: '未发布', beta: '灰度中', published: '已发布', error: '状态异常' };
 function tplView() {
   if (!S.tplView) { try { S.tplView = JSON.parse(localStorage.getItem(TPL_VIEW_KEY) || 'null'); } catch (e) {} }
   S.tplView = Object.assign({ lang: 'all', status: 'all', q: '', sort: 'updated' }, S.tplView || {});
@@ -383,30 +313,28 @@ function tplUpdatedAt(t) {
 }
 function openTest(slug) { window.open('/test?slug=' + encodeURIComponent(slug), '_blank'); }
 function tplRow(t) {
-      const act = primaryAction(t);
-      return '<tr><td><b class="rowlink" title="进入剧本工作区" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
-        '<div class="vis-note"><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' +
-        (t.regions ? ' <span class="mono">' + esc(t.regions) + '</span>' : '') +
-        (t.playbooks ? ' <span class="pill p-gray">Playbook</span>' : '') +
-        (t.legacy ? ' <span class="pill p-amber" title="从 CloudKit 导入的存量频道，写入时原地更新原记录">存量 · CloudKit 导入</span>' : '') + '</div></td>' +
-        '<td><span class="pill p-blue">✓ 已保存到 GitHub</span><div class="vis-note">' + stateBadge(t) + '</div>' +
-        '<div class="vis-note mono" title="模板 sha ' + esc(String(t.sha || '').slice(0, 7)) + '">' + esc(updatedLine(t)) + '</div></td>' +
-        '<td>' + envLine(visEnv(t, 'dev'), t, 'dev') + '</td>' +
-        '<td>' + envLine(visEnv(t, 'prod'), t, 'prod') + '</td>' +
-        '<td>' + pipelineHTML(t) + '</td>' +
-        '<td><button class="btn sm pri" onclick="' + act.act + '">' + act.label + '</button>' +
-        (act.secondary ? '<div class="vis-note"><button class="btn sm" onclick="' + act.secondary.act + '">' + act.secondary.label + '</button></div>' : '') +
-        '<div class="vis-note">' +
-        '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
-        '<button class="btn sm" onclick="openTest(\'' + esc(t.slug) + '\')" title="用与 App 相同的大模型在线试聊（只读）">在线测试</button> ' +
-        '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
+  const act = primaryAction(t);
+  return '<tr><td><b class="rowlink" title="进入编辑" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
+    '<div class="vis-note"><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' +
+    (t.regions ? ' <span class="mono">' + esc(t.regions) + '</span>' : '') +
+    (t.playbooks ? ' <span class="pill p-gray">Playbook</span>' : '') +
+    (t.legacy ? ' <span class="pill p-amber" title="从 CloudKit 导入的存量频道，灰度/发布时原地更新原记录">存量 · CloudKit 导入</span>' : '') + '</div></td>' +
+    '<td>' + stateBadge(t) +
+    (hasUnsynced(t) && channelState(t) !== 'unpublished' ? '<div class="vis-note"><span class="pill p-amber">有未同步修改</span></div>' : '') +
+    '<div class="vis-note mono">' + esc(updatedLine(t)) + '</div></td>' +
+    '<td><button class="btn sm pri" onclick="' + act.act + '"' + (act.disabled || '') + '>' + act.label + '</button>' +
+    '<div class="vis-note">' +
+    '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
+    '<button class="btn sm" onclick="openTest(\'' + esc(t.slug) + '\')" title="用与 App 相同的大模型在线试聊（只读）">在线测试</button> ' +
+    '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
 }
 function renderTplTable() {
   const v = tplView();
+  if (!['all', 'unpublished', 'beta', 'published', 'error'].includes(v.status)) v.status = 'all';
   const all = S.templates || [];
   const order = tplLocaleOrder();
   const locOf = t => t.locale || 'zh-Hans';
-  const stOf = t => t.meta.status || 'draft';
+  const stOf = t => channelState(t);
   const q = v.q.trim().toLowerCase();
   const matchQ = t => !q || [t.title, t.slug, t.regions].some(x => String(x || '').toLowerCase().includes(q));
   const matchSt = t => v.status === 'all' || stOf(t) === v.status;
@@ -420,7 +348,7 @@ function renderTplTable() {
     bar.innerHTML = '<div class="tpl-tabs">' + tabs.map(l => '<button class="tpl-tab' + (v.lang === l ? ' on' : '') + '" onclick="setTplView({lang:\'' + esc(l) + '\'})">' +
         (l === 'all' ? '全部语言' : esc(LOCALE_LABELS[l] || l)) + '<span>' + langCount(l) + '</span></button>').join('') + '</div>' +
       '<div class="tpl-tools"><input id="tplQ" type="search" placeholder="搜索标题 / slug / 地区" value="' + esc(v.q) + '" oninput="setTplQuery(this)">' +
-      '<select onchange="setTplView({status:this.value})">' + ['all', 'draft', 'testing', 'beta', 'published'].map(st =>
+      '<select onchange="setTplView({status:this.value})">' + ['all', 'unpublished', 'beta', 'published', 'error'].map(st =>
         '<option value="' + st + '"' + (v.status === st ? ' selected' : '') + '>' + (st === 'all' ? '全部状态' : TPL_STATUS[st]) + '（' + stCount(st) + '）</option>').join('') + '</select>' +
       '<select onchange="setTplView({sort:this.value})">' + [['updated', '最近更新'], ['title', '标题'], ['slug', 'slug']].map(([k, n]) =>
         '<option value="' + k + '"' + (v.sort === k ? ' selected' : '') + '>排序：' + n + '</option>').join('') + '</select>' +
@@ -431,56 +359,91 @@ function renderTplTable() {
     : v.sort === 'slug' ? (a, b) => String(a.slug).localeCompare(String(b.slug))
     : (a, b) => tplUpdatedAt(b) - tplUpdatedAt(a);
   list.sort(cmp);
-  const head = '<tr><th>频道 / slug</th><th>保存到哪里</th><th>Development</th><th>Production</th><th>流水线</th><th></th></tr>';
+  const head = '<tr><th>频道 / slug</th><th>状态</th><th></th></tr>';
   let body;
-  if (!all.length) body = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>';
-  else if (!list.length) body = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:30px">没有符合筛选条件的模板</td></tr>';
+  if (!all.length) body = '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:30px">还没有模板，点「新建模板」开始</td></tr>';
+  else if (!list.length) body = '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:30px">没有符合筛选条件的模板</td></tr>';
   else if (v.lang === 'all') {
     // 全部语言：按语言分组，组内按所选排序；组头显示该语言数量与 Production 公开数
     body = order.map(l => {
       const g = list.filter(t => locOf(t) === l); if (!g.length) return '';
-      const live = g.filter(t => { const e = visEnv(t, 'prod'); return e && e.visible; }).length;
-      return '<tr class="tpl-grp"><td colspan="6"><b>' + esc(LOCALE_LABELS[l] || l) + '</b> <span class="mono">' + esc(l) + '</span><span class="tpl-grp-n">' + g.length + ' 个频道 · Production 可显示 ' + live + '</span></td></tr>' + g.map(tplRow).join('');
+      const live = g.filter(t => channelState(t) === 'published').length;
+      const gray = g.filter(t => channelState(t) === 'beta').length;
+      return '<tr class="tpl-grp"><td colspan="3"><b>' + esc(LOCALE_LABELS[l] || l) + '</b> <span class="mono">' + esc(l) + '</span><span class="tpl-grp-n">' + g.length + ' 个频道 · 已发布 ' + live + ' · 灰度中 ' + gray + '</span></td></tr>' + g.map(tplRow).join('');
     }).join('');
   } else body = list.map(tplRow).join('');
   $('#tplTable').innerHTML = head + body;
 }
-/// 一键组合：定稿（GitHub meta）+ 重新写入 Development。两次请求非事务，失败如实反馈。
-async function finalizeAndApply(slug) {
-  if (S.busy) { toast('正在处理中，请稍候'); return; }
+/* ---------- 灰度 / 正式发布 / 更新（合并动作） ---------- */
+/// 一次完成：(保存 GitHub) → 写入 Development → confirm 令牌 → 写入 Production。
+/// mode: beta=灰度隐藏，public=正式发布/更新已发布版。
+async function runRelease(slug, mode, saveStep, label) {
+  if (S.busy) { toast('正在处理中，请稍候'); return false; }
+  if (!isPublisher()) { toast('仅发布者可灰度/发布'); return false; }
   S.busy = true;
-  showProgress('定稿并写入 Development', '读取模板…');
+  const title = label || (mode === 'beta' ? '开始灰度' : '更新已发布版');
+  showProgress(title, saveStep ? '保存到 GitHub…' : '写入 Development…');
   try {
-    const t = await api('/api/templates?slug=' + encodeURIComponent(slug));
-    setProgressStage('保存定稿状态到 GitHub…');
-    await api('/api/save', { body: { template: t.template, sha: t.sha, status: 'testing' } });
-    try {
-      setProgressStage('写入 Development：服务端校验、写 CloudKit 并回读核对…');
-      const d = await api('/api/apply', { body: { slug } });
-      setProgressStage('刷新列表…');
-      await loadTemplates();
-      hideProgress();
-      notice('success', '已写入 Development：' + d.recordCount + ' 条（已定稿可显示）');
-      return;
-    } catch (e) {
-      hideProgress();
-      notice('error', '已定稿，但写入失败：' + e.message + '；请点「写入 Development（定稿）」重试');
-    }
-    await loadTemplates();
-  } catch (e) { hideProgress(); notice('error', '定稿失败：' + e.message); }
-  finally { S.busy = false; hideProgress(); }
-}
-async function applyFromWorkbench(slug) {
-  if (S.busy) { toast('正在处理中，请稍候'); return; }
-  S.busy = true;
-  showProgress('写入 Development', '服务端校验、写 CloudKit 并回读核对…');
-  try {
-    const d = await api('/api/apply', { body: { slug } });
+    if (saveStep && (await saveStep()) === false) { hideProgress(); return false; }
+    setProgressStage('写入 Development：服务端校验、写 CloudKit 并回读核对…');
+    await api('/api/apply', { body: { slug } });
+    setProgressStage('写入 Production' + (mode === 'beta' ? '（灰度隐藏，仅测试模式可见）…' : '（所有用户可见）…'));
+    const c = await api('/api/confirm', { body: { slug, checked: true, mode } });
+    const d = await api('/api/publish', { body: { slug, token: c.token, mode } });
     setProgressStage('刷新列表…');
     await loadTemplates();
     hideProgress();
-    notice('success', '已写入 Development：' + d.recordCount + ' 条' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可显示）'));
-  } catch (e) { hideProgress(); notice('error', '写入失败：' + e.message); }
+    notice('success', (mode === 'beta' ? '灰度已更新（仅测试模式可见）' : '已发布（所有用户可见）') + '：' + d.recordCount + ' 条记录' +
+      (d.consistent ? '' : '，回读存在差异，请查看一致性看板') + (d.warning ? '。⚠ ' + d.warning : ''));
+    return true;
+  } catch (e) {
+    hideProgress();
+    notice('error', title + '失败：' + e.message + '。已完成的步骤已生效，修复后可重试（幂等覆盖）。');
+    await loadTemplates().catch(() => {});
+    return false;
+  } finally { S.busy = false; hideProgress(); }
+}
+/// 工作台「开始灰度」：模板已在 GitHub，先置为可发布状态再走合并动作。
+async function startGray(slug) {
+  const t = S.templates.find(x => x.slug === slug);
+  if (!t || channelState(t) !== 'unpublished') { toast('状态已变化，请刷新列表'); loadTemplates(); return; }
+  await runRelease(slug, 'beta', async () => {
+    const d = await api('/api/templates?slug=' + encodeURIComponent(slug));
+    await api('/api/save', { body: { template: d.template, sha: d.sha, status: 'testing' } });
+  });
+}
+/// 工作台「更新灰度版 / 更新已发布版」：模板已保存，直接同步到 Production 对应状态。
+async function updateChannel(slug, mode) {
+  const t = S.templates.find(x => x.slug === slug);
+  const want = mode === 'beta' ? 'beta' : 'published';
+  if (!t || channelState(t) !== want) { toast('状态已变化，请刷新列表'); loadTemplates(); return; }
+  await runRelease(slug, mode, null, mode === 'beta' ? '更新灰度版' : '更新已发布版');
+}
+/// 灰度中且已同步 → 正式发布：只弹简短确认，不再看 diff / 勾已测试。
+function openFormalPublish(slug) {
+  if (!isPublisher()) { toast('仅发布者可正式发布'); return; }
+  const t = S.templates.find(x => x.slug === slug);
+  if (!t || channelState(t) !== 'beta') { toast('状态已变化，请刷新列表'); loadTemplates(); return; }
+  if (hasUnsynced(t)) { toast('有未同步修改，请先点「更新灰度版」再正式发布'); return; }
+  S.formalSlug = slug;
+  $('#formalText').textContent = '「' + t.title + '」（' + slug + '）正式发布后所有用户可见。';
+  $('#confirmMask').classList.add('on');
+}
+function closeConfirm() { $('#confirmMask').classList.remove('on'); S.formalSlug = null; }
+async function doFormalPublish() {
+  const slug = S.formalSlug; if (!slug) return;
+  closeConfirm();
+  if (S.busy) { toast('正在处理中，请稍候'); return; }
+  S.busy = true;
+  showProgress('正式发布', '写入 Production（所有用户可见）…');
+  try {
+    const c = await api('/api/confirm', { body: { slug, checked: true, mode: 'public' } });
+    const d = await api('/api/publish', { body: { slug, token: c.token, mode: 'public' } });
+    setProgressStage('刷新列表…');
+    await loadTemplates();
+    hideProgress();
+    notice('success', '已正式发布（所有用户可见）：' + d.recordCount + ' 条记录' + (d.consistent ? '' : '，回读存在差异，请查看一致性看板') + (d.warning ? '。⚠ ' + d.warning : ''));
+  } catch (e) { hideProgress(); notice('error', '正式发布失败：' + e.message); await loadTemplates().catch(() => {}); }
   finally { S.busy = false; hideProgress(); }
 }
 
@@ -491,7 +454,7 @@ function syncSampleBanner() {
 }
 function sampleGuard(t) {
   if (String((t && t.id) || '').trim() === SAMPLE_ID) {
-    toast('这是参考样例：请先修改模板 id，再保存或写入');
+    toast('这是参考样例：请先修改模板 id，再开始灰度');
     return false;
   }
   return true;
@@ -499,17 +462,17 @@ function sampleGuard(t) {
 async function loadSample() {
   const cur = collectTemplate();
   if ((cur.id || cur.title || (cur.characters || []).length) &&
-      !confirm('载入样例会覆盖当前编辑器内容，未保存的修改将丢失。继续？')) return;
+      !confirm('载入样例会覆盖当前编辑器内容，未同步的修改将丢失。继续？')) return;
   try {
     const r = await fetch('/examples/qiqi_world.json', { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const sample = await r.json();
     S.cur = { slug: null, sha: null, meta: { status: 'draft' } };
     renderEditor(sample);
-    $('#edStatus').textContent = '样例 · 未保存';
+    $('#edStatus').textContent = '样例 · 未发布';
     $('#edSub').textContent = '琪琪的世界 · 参考剧本 · 请先改 id 与图片 URL';
     markClean(); go(2, { force: true });
-    toast('已载入样例，仅供参照；请改 id 与图片 URL 后再保存');
+    toast('已载入样例，仅供参照；请改 id 与图片 URL 后再开始灰度');
   } catch (e) { toast('载入样例失败：' + e.message); }
 }
 
@@ -863,57 +826,79 @@ function renderEditor(t) {
 function newTemplate() {
   S.cur = { slug: null, sha: null, meta: { status: 'draft' } };
   renderEditor({ id: '', tags: [], characters: [] });
-  if ($('#f_tplStatus')) $('#f_tplStatus').value = 'draft';
   syncStatusHint();
-  $('#edStatus').textContent = '新建'; $('#edSub').textContent = '填写内容后保存；id 即文件名'; S.preview = null; markClean(); go(2, { force: true });
+  $('#edStatus').textContent = '未发布'; $('#edSub').textContent = '填写内容后点「开始灰度」；id 即文件名'; markClean(); go(2, { force: true });
 }
-async function openTemplate(slug, stage, fromWorkspace) {
+async function openTemplate(slug) {
   try {
     const d = await api('/api/templates?slug=' + encodeURIComponent(slug));
     S.cur = { slug, sha: d.sha, meta: d.meta };
-    S.preview = null; S.previewSlug = null; S.status = null;
+    S.status = null;
     renderEditor(d.template);
-    if ($('#f_tplStatus')) $('#f_tplStatus').value = d.meta.status === 'draft' ? 'draft' : 'testing';
+    const t = curTemplate();
+    $('#edStatus').textContent = (t ? STATE_LABEL[channelState(t)] : '未发布') + ' · v' + (d.meta.version || 0);
+    $('#edSub').textContent = d.template.title + ' · ' + slug + '.json';
     syncStatusHint();
-    $('#edStatus').textContent = (d.meta.status === 'draft' ? '草稿' : d.meta.status === 'testing' ? '已定稿' : d.meta.status === 'beta' ? '测试可见' : '已发布') + ' · v' + (d.meta.version || 0);
-    $('#edSub').textContent = d.template.title + ' · ' + slug + '.json · sha ' + String(d.sha || '').slice(0, 7);
     markClean();
-    const t = curTemplate() || { slug, meta: d.meta };
-    go(STAGES[stage || (fromWorkspace ? defaultStage(t) : 'edit')], { force: true });
+    go(2, { force: true });
     return true;
   } catch (e) { toast('打开剧本失败：' + e.message); return false; }
 }
-function currentEditorStatus() { return val('f_tplStatus') || 'draft'; }
-function syncStatusHint() {
-  const cur = S.cur.meta && S.cur.meta.status;
-  const isPublished = cur === 'published' || cur === 'beta';
-  const st = isPublished ? cur : currentEditorStatus();
-  const hint = $('#edStateHint');
-  if (!hint) return;
-  hint.textContent = isPublished
-    ? (cur === 'beta' ? '测试可见模板：保存不会改状态，改完需先重新写入 Development，再重新发布测试版或转为公开' : '已发布模板：保存不会改状态，改完需先重新写入 Development 再重新发布')
-    : (st === 'testing'
-      ? '下次写入 Development：CD_isDeleted=0，数据层可显示'
-      : '下次写入 Development：CD_isDeleted=1，App 列表隐藏');
+/// 编辑页主动作随当前三状态变化；已发布不降回灰度。
+function editorAction() {
+  const t = curTemplate();
+  const st = t ? channelState(t) : 'unpublished';
+  const disabled = !isPublisher() || st === 'error';
+  if (st === 'beta') return { label: '更新灰度版', mode: 'beta', disabled, hint: '灰度中：点「更新灰度版」一次保存并同步到 Production（仍仅测试模式可见）。正式发布请回工作台。' };
+  if (st === 'published') return { label: '更新已发布版', mode: 'public', disabled, hint: '已发布：点「更新已发布版」一次保存并同步到 Production，保持所有用户可见，不会降回灰度。' };
+  if (st === 'error') return { label: '状态异常', mode: 'beta', disabled: true, hint: 'Production 状态异常或读取失败，主按钮已禁用，请先在一致性看板排查。' };
+  return { label: '开始灰度', mode: 'beta', disabled, hint: '未发布：点「开始灰度」一次完成保存到 GitHub → 写入 Development → 写入 Production（隐藏）。' };
 }
-async function saveTemplate(status, silent) {
+function syncReleaseButtons() {
+  const act = editorAction();
+  $$('.releaseBtn').forEach(b => {
+    b.textContent = act.label;
+    b.disabled = act.disabled;
+    b.title = act.disabled && act.label !== '状态异常' ? '仅发布者可灰度/发布' : '';
+  });
+}
+function syncStatusHint() {
+  const hint = $('#edStateHint');
+  if (hint) hint.textContent = editorAction().hint + (isPublisher() ? '' : ' 当前账号为创作者，仅发布者可灰度/发布。');
+  syncReleaseButtons();
+}
+/// 保存到 GitHub（合并动作的第一步，不再单独暴露按钮）。
+/// meta 为 draft/testing 时置 testing 使其可发布；beta/published 保持不降级。
+async function saveTemplateInternal() {
   const t = collectTemplate();
   if (!sampleGuard(t)) return false;
   if (!t.id) { toast('请先填写模板 id'); return false; }
-  // status===null 来自 doApply：只保存模板，不改 meta.status；beta 与 published 一样防降级
-  const isPublished = !!(S.cur.meta && (S.cur.meta.status === 'published' || S.cur.meta.status === 'beta'));
-  const st = status === undefined ? (isPublished ? null : currentEditorStatus()) : status;
-  try {
-    const d = await api('/api/save', { body: { template: t, sha: S.cur.sha, status: st || undefined } });
-    S.cur = { slug: d.slug, sha: d.sha, meta: { ...(S.cur.meta || {}), status: st || (S.cur.meta || {}).status } };
-    $('#edStatus').textContent = (S.cur.meta.status === 'draft' ? '草稿' : S.cur.meta.status === 'published' ? '已发布' : S.cur.meta.status === 'beta' ? '测试可见' : '已定稿');
-    syncStatusHint();
-    markClean();
-    if (S.stage) setHash('#/story/' + encodeURIComponent(d.slug) + '/' + S.stage);
-    if (!silent) toast('已保存到 GitHub：' + d.slug + '.json');
-    await loadTemplates();
-    return true;
-  } catch (e) { notice('error', '保存失败：' + e.message); return false; }
+  const cur = S.cur.meta && S.cur.meta.status;
+  const st = (cur === 'beta' || cur === 'published') ? undefined : 'testing';
+  const d = await api('/api/save', { body: { template: t, sha: S.cur.sha, status: st } });
+  S.cur = { slug: d.slug, sha: d.sha, meta: { ...(S.cur.meta || {}), status: st || cur } };
+  setHash('#/story/' + encodeURIComponent(d.slug) + '/edit');
+  return true;
+}
+/// 编辑页主动作：校验 → 保存 GitHub → 写入 Development → 写入 Production。
+async function doRelease() {
+  const act = editorAction();
+  if (act.disabled) { toast(act.label === '状态异常' ? '状态异常，不能灰度/发布' : '仅发布者可灰度/发布'); return; }
+  const bad = localChecks(collectTemplate()).filter(c => !c.ok);
+  if (bad.length) {
+    renderChecks(null);
+    toast('校验还有 ' + bad.length + ' 项未通过，请看右侧实时校验');
+    const el = $('#checkList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  const snapshotAtStart = JSON.stringify(collectTemplate());
+  const ok = await runRelease(collectTemplate().id.trim(), act.mode, saveTemplateInternal, act.label);
+  if (ok) {
+    const t = curTemplate();
+    if (t) { S.cur.meta = { ...(S.cur.meta || {}), status: act.mode === 'beta' ? 'beta' : 'published' }; $('#edStatus').textContent = STATE_LABEL[channelState(t)]; }
+    if (JSON.stringify(collectTemplate()) === snapshotAtStart) markClean(); else S.savedSnapshot = snapshotAtStart;
+    syncStatusHint(); renderGuides();
+  }
 }
 function localChecks(t) {
   const bad = {};
@@ -955,169 +940,44 @@ function localChecks(t) {
 }
 function renderChecks(checks) {
   const labels = { R1: 'slug / 标题 / 介绍', R2: '恰好 1 个「我」角色', R3: '角色 name / key 唯一', R4: 'stage 从 1 连续', R5: 'tags / 关键词分号规范', R6: 'replyStrategy 枚举', R7: 'poster / avatar 必填 URL', R8: 'number 正整数', R9: '字段类型映射', R10: '提示词长度', R11: 'Playbook 4 字段必填', R12: '外键自动关联', R13: '仅 Development 可写', R14: '发布前置二次确认',
-    R19: '内容语言 CD_locale 白名单', R20: '语言包外键自动关联', R21: 'CD_regions 合法地区码', R22: '不做跨语言机翻', R23: '语言包草稿/定稿与看板' };
+    R19: '内容语言 CD_locale 白名单', R20: '语言包外键自动关联', R21: 'CD_regions 合法地区码', R22: '不做跨语言机翻', R23: '语言包灰度/发布与看板' };
   const list = checks && checks.length ? checks.map(c => ({ id: c.id, ok: c.ok, label: c.label || labels[c.id] })) : localChecks(collectTemplate()).map(c => ({ ...c, label: labels[c.id] }));
   $('#checkList').innerHTML = list.map(c => '<div class="vr' + (c.ok ? '' : ' bad') + '"><span class="s">' + (c.ok ? '✓' : '!') + '</span><span class="id">' + c.id + '</span><span>' + esc(c.label) + '</span></div>').join('');
   const bad = list.filter(c => !c.ok).length;
-  const sum = $('#vsum'); sum.textContent = (list.length - bad) + ' / ' + list.length + ' 通过 · ' + (bad ? '请先修正' : '可进入预览');
+  const sum = $('#vsum'); sum.textContent = (list.length - bad) + ' / ' + list.length + ' 通过 · ' + (bad ? '请先修正' : '可开始灰度/发布');
   sum.className = 'vsum' + (bad ? ' bad' : '');
 }
 let _vt;
 function localValidate() { clearTimeout(_vt); _vt = setTimeout(() => { renderChecks(null); syncSampleBanner(); syncDirs(); syncCharTabs(); renderWsBar(); renderGuides(); }, 250); }
 
-/* ---------- preview / apply ---------- */
-async function doPreview() {
-  try {
-    const d = await api('/api/preview', { body: { template: collectTemplate() } });
-    S.preview = d; S.previewSlug = collectTemplate().id; renderChecks(d.checks);
-    $('#previewChecks').textContent = d.ok ? 'R1–R14 · R19–R23 全通过' : '校验未通过';
-    $('#previewChecks').className = 'pill ' + (d.ok ? 'p-green' : 'p-red');
-    $('#previewCount').textContent = (d.operations || []).length + ' 条 operations';
-    $('#opList').innerHTML = (d.operations || []).length ? (d.operations || []).map((o, i) =>
-      '<div class="op" onclick="this.classList.toggle(\'open\')"><div class="oph"><div class="ic">' + esc(o.record.recordType.replace('CD_', '').slice(0, 1)) + '</div>' +
-      '<div><b>' + esc(o.operationType) + ' · ' + esc(o.record.recordType) + '</b><div class="meta">' + esc(o.record.recordName) + '</div></div>' +
-      '<div class="sp"></div><span class="pill p-green">' + esc(o.operationType) + '</span><span class="meta">▾</span></div>' +
-      '<div class="opb"><pre>' + esc(JSON.stringify(o, null, 2)) + '</pre></div></div>').join('')
-      : '<div class="callout warn">校验未通过，未生成 operations。请回到编辑器修正。</div>';
-    go(3, { force: true });
-  } catch (e) { toast('预览失败：' + e.message); }
-}
-async function doApply() {
-  if (S.busy) { toast('正在处理中，请稍候'); return; }
-  if (!sampleGuard(collectTemplate())) return;
-  if (!S.preview || !S.preview.ok) { toast('请先通过校验并预览'); return; }
-  S.busy = true;
-  showProgress('写入 Development', '保存模板到 GitHub…');
-  try {
-    if (!(await saveTemplate(null, true))) return;
-    const n = (S.preview.operations || []).length;
-    setProgressStage('写入 Development' + (n ? '：' + n + ' 条记录' : '') + '，服务端校验、写 CloudKit 并回读核对…');
-    const d = await api('/api/apply', { body: { slug: S.cur.slug } });
-    setProgressStage('刷新列表…');
-    await loadTemplates();
-    hideProgress();
-    notice('success', '已写入 Development：' + d.recordCount + ' 条记录' + (d.isDeleted ? '（草稿隐藏）' : '（已定稿可见）'));
-  } catch (e) { hideProgress(); notice('error', '写入失败：' + e.message); }
-  finally { S.busy = false; hideProgress(); }
-}
-
-/* ---------- publish ---------- */
-function goToPublish(slug, mode) { openWorkspace(slug, 'publish', mode || null); }
-function confirmMode() { const r = document.querySelector('input[name="pubMode"]:checked'); return r ? r.value : 'beta'; }
-function syncConfirmMode() {
-  const mode = confirmMode();
-  const label = $('#ckokLabel');
-  if (label) label.innerHTML = mode === 'beta'
-    ? '我已确认该频道已在 <b>Development</b> 环境测试通过，现发布为<b>测试可见</b>（仅开启测试模式的用户可见，普通用户隐藏）。'
-    : '我已确认该频道已在 <b>Development</b> 环境测试通过，现<b>公开</b>发布，<b>所有用户可见</b>。';
-  const warn = $('#betaHashWarn');
-  if (warn) {
-    const show = mode === 'public' && !!(S.status && S.status.betaHashMismatch);
-    warn.style.display = show ? '' : 'none';
-    if (show) warn.textContent = '⚠ Development 内容已变更，与测试版不同，本次公开的不是测过的那一版。建议先重新发布测试版再测一轮。';
-  }
-  const btn = $('#pubbtn');
-  if (btn) btn.textContent = mode === 'beta' ? '确认发布为测试可见' : '确认公开（所有用户可见）';
-  checkConfirm();
-}
-async function loadStatus() {
-  const slug = S.cur.slug; if (!slug) { toast('请先从工作台选择剧本'); return; }
-  try {
-    const d = await api('/api/status?slug=' + encodeURIComponent(slug));
-    S.status = d;
-    const t = S.templates.find(x => x.slug === slug);
-    $('#pubTitle').textContent = (t ? t.title : slug) + ' · ' + slug;
-    const devVis = d.devVisible === true ? '可显示（数据层）' : '隐藏 / 待定稿';
-    const realDiff = d.diff.filter(x => !x.expected).length;
-    const betaProd = !!(d.prodEnv && d.prodEnv.betaVisible);
-    $('#pubSummary').textContent = '内容语言 ' + (t ? t.locale : 'zh-Hans') + ' · Development ' + d.devCount + ' 条（' + devVis + '） · Production ' + d.prodCount + ' 条' +
-      (betaProd ? '（测试可见）' : '') + ' · 差异 ' + realDiff + ' 处' + (d.diff.length > realDiff ? '（另有 ' + (d.diff.length - realDiff) + ' 处预期差异：测试隐藏）' : '');
-    $('#pubState').textContent = d.needsApply ? '待写入 Development' : (d.consistent ? (betaProd ? '测试可见 · 两端一致' : '两端一致') : '待发布');
-    $('#pubState').className = 'pill ' + (d.needsApply ? 'p-amber' : d.consistent ? (betaProd ? 'p-purple' : 'p-green') : 'p-amber');
-    const tplDiffHTML = (d.templateDiff && d.templateDiff.length)
-      ? '<div class="diffrow mod"><div class="t"><span class="pill p-amber">待写入</span> 模板有未写入 Development 的修改（' + d.templateDiff.length + ' 条记录）</div>' +
-        '<div class="d">发布复制的是 Development 已写入版，请先重新写入 Development。' +
-        (d.templateTitle !== d.devTitle ? '模板标题「' + esc(d.templateTitle) + '」≠ Development 标题「' + esc(d.devTitle || '（无）') + '」。' : '') +
-        d.templateDiff.slice(0, 5).map(x => esc(x.recordName) + (x.fields && x.fields.length ? '（' + esc(x.fields.join('、')) + '）' : '')).join('；') + '</div></div>'
-      : '';
-    $('#diffList').innerHTML = tplDiffHTML + (d.diff.length ? d.diff.map(x =>
-      '<div class="diffrow ' + (x.kind === '新增' ? 'add' : 'mod') + '"><div class="t"><span class="pill ' + (x.expected ? 'p-purple' : x.kind === '新增' ? 'p-green' : 'p-amber') + '">' + x.kind + '</span> ' + esc(x.recordName) + '</div>' +
-      '<div class="d">' + esc(x.field) + ' · dev: ' + esc(x.dev) + ' / prod: ' + esc(x.prod) + '</div></div>').join('')
-      : (tplDiffHTML ? '' : '<div class="diffrow lock"><div class="t">两端一致，无差异</div><div class="d">无需发布</div></div>'));
-  } catch (e) { notice('error', '读取状态失败：' + e.message); }
-}
-function openConfirm() {
-  const slug = S.cur.slug; if (!slug) { toast('请先从工作台选择剧本'); return; }
-  if (S.user && S.user.role !== 'publisher') { toast('仅发布者可确认发布'); return; }
-  $('#confirmInfo').innerHTML = '<tr><td style="padding:7px 0;border:0">模板 slug</td><td style="padding:7px 0;border:0"><b class="mono">' + esc(slug) + '</b></td></tr>' +
-    '<tr><td style="padding:7px 0;border:0">写入记录数</td><td style="padding:7px 0;border:0"><b>' + ((S.status && S.status.devCount) || 0) + '</b>（' + ((S.status && S.status.diff && S.status.diff.length) || 0) + ' 处差异）</td></tr>' +
-    '<tr><td style="padding:7px 0;border:0">Development 可见性</td><td style="padding:7px 0;border:0">' +
-      (S.status && S.status.devVisible === true ? '<span class="pill p-green">可显示（数据层）</span>'
-        : (S.status && S.status.devVisible === false ? '<span class="pill p-amber">隐藏（草稿）· 请先定稿并写入 Development</span>'
-          : '<span class="pill p-gray">未知 · 请刷新 diff</span>')) + '</td></tr>' +
-    '<tr><td style="padding:7px 0;border:0">将发布的标题</td><td style="padding:7px 0;border:0"><b>' + esc((S.status && S.status.devTitle) || '（Development 无记录）') + '</b>' +
-      (S.status && S.status.templateTitle && S.status.templateTitle !== S.status.devTitle
-        ? ' <span class="pill p-amber">模板标题「' + esc(S.status.templateTitle) + '」尚未写入</span>' : '') + '</td></tr>' +
-    (S.status && S.status.needsApply
-      ? '<tr><td colspan="2" style="padding:7px 0;border:0"><span class="pill p-amber">⚠ 模板有未写入 Development 的修改，发布会被服务端拦截，请先重新写入 Development</span></td></tr>' : '') +
-    '<tr><td style="padding:7px 0;border:0">数据来源</td><td style="padding:7px 0;border:0">服务端从 Development 回读</td></tr>';
-  // 模式预选：入口按钮带 mode 时用入口的；否则默认 beta，已公开的默认 public 防误隐藏线上频道。
+async function fixFromDashboard(slug) {
+  await loadTemplates().catch(() => {});
   const t = S.templates.find(x => x.slug === slug);
-  const st = (t && t.meta.status) || (S.status && S.status.metaStatus) || 'testing';
-  const mode = S.publishMode || (st === 'published' ? 'public' : 'beta');
-  document.querySelectorAll('input[name="pubMode"]').forEach(r => { r.checked = r.value === mode; });
-  $('#ckok').checked = false; $('#pubbtn').disabled = true;
-  syncConfirmMode();
-  $('#confirmMask').classList.add('on');
+  if (!t) { toast('频道不存在'); return; }
+  const st = channelState(t);
+  if (st === 'unpublished') await startGray(slug);
+  else if (st === 'beta') await updateChannel(slug, 'beta');
+  else if (st === 'published') await updateChannel(slug, 'public');
+  else { toast('状态异常，不能自动修复'); return; }
+  loadDashboard();
 }
-function closeConfirm() { $('#confirmMask').classList.remove('on'); }
-function checkConfirm() {
-  const devVisible = !!(S.status && S.status.devVisible === true);
-  const needsApply = !!(S.status && S.status.needsApply);
-  $('#pubbtn').disabled = !($('#ckok').checked && devVisible && !needsApply);
-  if (needsApply) $('#pubbtn').textContent = '请先重新写入 Development';
-}
-async function doPublish() {
-  if (S.busy) { toast('正在处理中，请稍候'); return; }
-  const slug = S.cur.slug;
-  const mode = confirmMode();
-  S.busy = true;
-  const lock = ['#pubbtn', '#pubCancel', '#ckok'];
-  lock.forEach(sel => { const el = $(sel); if (el) el.disabled = true; });
-  document.querySelectorAll('input[name="pubMode"]').forEach(r => { r.disabled = true; });
-  showProgress(mode === 'beta' ? '发布为测试可见' : '公开到 Production', '① 服务端二次校验并签发确认令牌…');
-  try {
-    const c = await api('/api/confirm', { body: { slug, checked: $('#ckok').checked, mode } });
-    setProgressStage('② 复制 ' + (c.recordCount || '') + ' 条记录到 Production 并回读比对…');
-    const d = await api('/api/publish', { body: { slug, token: c.token, mode } });
-    setProgressStage('③ 刷新状态与列表…');
-    S.publishMode = null;
-    await loadStatus(); await loadTemplates(); renderWsBar(); renderGuides();
-    hideProgress();
-    closeConfirm();
-    notice('success', (mode === 'beta' ? '已发布为测试可见' : '已公开（所有用户可见）') + '：' + d.recordCount + ' 条记录，' +
-      (d.consistent ? '两端一致' : '存在差异，请查看看板') + (d.warning ? '。⚠ ' + d.warning : ''));
-  } catch (e) { hideProgress(); notice('error', '发布失败：' + e.message); }
-  finally {
-    S.busy = false; hideProgress();
-    lock.forEach(sel => { const el = $(sel); if (el) el.disabled = false; });
-    document.querySelectorAll('input[name="pubMode"]').forEach(r => { r.disabled = false; });
-    checkConfirm();
-  }
-}
-
 /* ---------- dashboard ---------- */
 async function loadDashboard() {
   const slug = ($('#dashSlug') && $('#dashSlug').value) || S.cur.slug;
   try {
     const [st, au] = await Promise.all([slug ? api('/api/status?slug=' + encodeURIComponent(slug)) : Promise.resolve(null), api('/api/audit')]);
-    const diff = st ? st.diff : [], drift = st ? st.drift : [];
+    const diff = st ? st.diff.filter(x => !x.expected) : [], drift = st ? st.drift : [];
     $('#dashKpis').innerHTML = [[st ? st.prodCount : 0, 'Production 记录'], [diff.length, '待发布差异'], [drift.length, '异常漂移'], [(au.logs || []).length, '近期操作']]
       .map(([v, k]) => '<div class="card kpi"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>').join('');
-    const rows = diff.map(x => ({ ...x, fix: '重新发布' })).concat(drift.map(x => ({ ...x, fix: '在 dev 补回后重新发布' })));
+    const t = S.templates.find(x => x.slug === slug);
+    const fixLabel = t && channelState(t) === 'published' ? '更新已发布版' : t && channelState(t) === 'beta' ? '更新灰度版' : '开始灰度';
+    const canFix = isPublisher() && t && channelState(t) !== 'error';
+    const tplRows = st && st.templateDrift ? [{ recordName: slug, kind: '模板未同步', field: (st.templateDiff || []).length + ' 条记录', fix: fixLabel }] : [];
+    const rows = tplRows.concat(diff.map(x => ({ ...x, fix: fixLabel })))
+      .concat(drift.map(x => ({ ...x, fix: '需人工处理', manual: true })));
     $('#driftTable').innerHTML = '<tr><th>recordName</th><th>类型</th><th>字段</th><th>处理</th></tr>' +
       (rows.length ? rows.map(x => '<tr><td class="mono">' + esc(x.recordName) + '</td><td>' + esc(x.kind) + '</td><td>' + esc(x.field || '整条记录') + '</td>' +
-        '<td><button class="btn sm pri" onclick="goToPublish(\'' + esc(slug) + '\')">' + esc(x.fix) + '</button></td></tr>').join('')
+        '<td>' + (x.manual ? '<span class="pill p-amber">需人工处理</span>' : '<button class="btn sm pri" onclick="fixFromDashboard(\'' + esc(slug) + '\')"' + (canFix ? '' : ' disabled') + '>' + esc(x.fix) + '</button>') + '</td></tr>').join('')
         : '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:24px">两端一致，无差异</td></tr>');
     $('#logTable').innerHTML = '<tr><th>时间</th><th>操作者</th><th>动作</th><th>模板</th><th>环境</th><th>记录数</th><th>快照</th></tr>' +
       ((au.logs || []).length ? au.logs.map(l => '<tr><td>' + esc(String(l.at).slice(0, 16).replace('T', ' ')) + '</td><td>' + esc(l.who) + '</td><td>' + esc(l.action) + '</td>' +
@@ -1199,7 +1059,7 @@ function importIntoEditor(data) {
   delete merged.slug;
   renderEditor(merged);
   renderWsBar(); renderGuides(); localValidate();
-  toast(isDirty() ? '已导入并覆盖已有字段，尚未保存，请检查后点「保存模板」' : '已导入，内容与已保存版本一致');
+  toast(isDirty() ? '已导入并覆盖已有字段，请检查后点主按钮同步' : '已导入，内容与已保存版本一致');
 }
 $('#fileInput').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
@@ -1210,7 +1070,7 @@ $('#fileInput').addEventListener('change', e => {
     catch (err) { toast('JSON 解析失败：' + err.message); return; }
     if (_importMode === 'editor') { importIntoEditor(data); return; }
     // 工作台导入：若 slug 与已有剧本相同，按编辑页规则合并（空值保留已有头像/封面），
-    // 不整体替换、不重置为草稿，避免误用工作台入口把已有字段清空。
+    // 不整体替换，避免误用工作台入口把已有字段清空。
     const importedId = String((data && (data.id != null ? data.id : data.slug)) || '').trim();
     if (importedId && S.templates.some(t => t.slug === importedId)) {
       openTemplate(importedId, 'edit').then(ok => { if (ok) importIntoEditor(data); });

@@ -167,7 +167,7 @@ assert.equal(cloudkit.keyIdFor('production'), 'DEV_KEY_ID_FOR_TEST', '未配 pro
 console.log('OK  按环境选 Key ID：development / production 独立，未配时回落');
 
 // ---- 环境可见性纯函数（不联网）----
-const { slugOfRecord, slugFromCharacterId, summarizeRecords } = require('../lib/visibility');
+const { slugOfRecord, slugFromCharacterId, summarizeRecords, releaseState } = require('../lib/visibility');
 const rec = (recordType, recordName, fields) => ({ recordType, recordName, fields });
 const fv = v => ({ value: v });
 const aStory = (deleted, extra) => rec('CD_Story', 'story_alice_wonderland', Object.assign({ CD_isDeleted: fv(deleted) }, extra || {}));
@@ -196,6 +196,15 @@ assert.equal(summarizeRecords([aStory(0), aPack(1)], 'alice_wonderland').visible
 assert.equal(summarizeRecords([aStory(1), aPack(0)], 'alice_wonderland').visible, false, 'Story 仍隐藏不得判可见');
 assert.equal(summarizeRecords([aStory(0)], 'alice_wonderland').visible, false, '缺语言包不得判可见');
 assert.equal(summarizeRecords([], 'alice_wonderland').count, 0);
+assert.equal(releaseState(summarizeRecords([], 'alice_wonderland')), 'unpublished', '未写入 Production 应为未发布');
+assert.equal(releaseState(hidden), 'beta', '双门隐藏应为灰度中');
+assert.equal(releaseState(visible), 'published', '双门显示应为已发布');
+assert.equal(releaseState(summarizeRecords([aStory(0), aPack(1)], 'alice_wonderland')), 'error', '双门混合应为状态异常');
+assert.equal(releaseState(summarizeRecords([aStory(1)], 'alice_wonderland')), 'error', '非存量缺语言包应为状态异常');
+assert.equal(releaseState(summarizeRecords([aStory(1)], 'alice_wonderland'), true), 'beta', '存量单门隐藏应为灰度中');
+assert.equal(releaseState(summarizeRecords([aStory(0)], 'alice_wonderland'), true), 'published', '存量单门显示应为已发布');
+assert.equal(releaseState(summarizeRecords([aStory(0), aPack(0)], 'alice_wonderland', true)), 'error', '读取失败应为状态异常');
+console.log('OK  三状态判定（未发布 / 灰度中 / 已发布 / 异常 / 存量单门）');
 const partial = summarizeRecords([aStory(0), aPack(0)], 'alice_wonderland', true);
 assert.equal(partial.unknown, true); assert.equal(partial.visible, false, '查询失败不得误判可显示');
 console.log('OK  双记录可见性判定 / 缺记录 / partial 降级');

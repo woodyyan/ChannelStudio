@@ -79,7 +79,7 @@ function render() {
   const ai = DATA.chars.filter(c => !c.isUser), user = DATA.chars.find(c => c.isUser) || { key: 'me', name: '我' };
   $('#ttl').textContent = DATA.title || SLUG;
   $('#sub').textContent = SLUG + ' · ' + lname(DATA.locale) + ' · ' + DATA.chars.length + ' 个角色';
-  const st = DATA.env === 'github' ? ('GitHub 模板 · ' + ({ draft: '草稿', testing: '已定稿', beta: '测试可见', published: '已发布' }[DATA.visible] || DATA.visible)) : ('Development 已写入内容 · ' + (DATA.visible ? '可显示' : '隐藏'));
+  const st = DATA.env === 'github' ? ('GitHub 模板 · ' + ({ draft: '未发布', testing: '未发布', beta: '灰度中', published: '已发布' }[DATA.visible] || DATA.visible)) : ('Development 已写入内容 · ' + (DATA.visible ? '可显示' : '隐藏'));
   $('#srcPill').textContent = st;
   $('#srcPill').className = 'pill ' + (DATA.env === 'github' ? 'p-gray' : 'p-green');
   if (!ai.length) { $('#chatRoot').innerHTML = '<div class="callout warn">该模板没有 AI 角色，无法测试。</div>'; return; }
@@ -110,7 +110,7 @@ async function load() {
       b.className = 'callout warn';
       b.textContent = '⚠ 当前显示 Development 已写入版，模板有未写入的修改（' + r.drift.diffCount + ' 条记录不一致）' +
         (r.drift.templateTitle !== r.drift.devTitle ? '：模板标题「' + r.drift.templateTitle + '」≠ Development 标题「' + (r.drift.devTitle || '（无）') + '」' : '') +
-        '。请先在工作台「重新写入 Development」再测试/发布。';
+        '。请先在工作台「更新灰度版 / 更新已发布版」再测试/发布。';
       $('#warn').appendChild(b);
     }
     document.title = (DATA.title || SLUG) + ' · 在线测试';

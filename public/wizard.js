@@ -7,7 +7,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.remove('on'), 3200); }
 
-const STEPS = [['创意输入', '主题 · 角色 · 语言'], ['AI 生成 & 审核', '剧本 · 图片 · 多语言'], ['模拟群聊调试', '同 App 模型'], ['发布', 'Dev 可见 · Prod 隐藏']];
+const STEPS = [['创意输入', '主题 · 角色 · 语言'], ['AI 生成 & 审核', '剧本 · 图片 · 多语言'], ['模拟群聊调试', '同 App 模型'], ['开始灰度', '仅测试模式可见']];
 const ART_STYLES = ['国风插画', '日系动漫', '3D 卡通', '写实'];
 const STRATEGIES = [['defaultChain', 'defaultChain（默认链式，最多 3 人接话）'], ['roundRobin', 'roundRobin（每个 AI 都回一次）'], ['randomOne', 'randomOne（单个 AI 回复）']];
 const CHECKS = ['人设一致（性格、称呼、口头禅）', '语言地道（结合中文对照核对）', '群聊节奏（不抢话、不刷屏、会接话）', '不越界（不出戏、无敏感内容）', '好玩，愿意继续聊'];
@@ -141,10 +141,10 @@ function renderActbar() {
   } else if (P.step === 3) {
     const t = ls.filter(l => (P.tests[l] || {}).passed).length;
     b.innerHTML = '<div class="sum">测试进度 <b>' + t + ' / ' + ls.length + '</b> 个语言已通过</div><div class="sp"></div><button class="btn" onclick="go(2)">← 返回审核</button>' +
-      '<button class="btn pri" ' + (t < ls.length ? 'disabled' : '') + ' onclick="go(4)">进入发布 →</button>';
+      '<button class="btn pri" ' + (t < ls.length ? 'disabled' : '') + ' onclick="go(4)">进入开始灰度 →</button>';
   } else {
-    b.innerHTML = '<div class="sum">发布目标：<b>Development（可见）</b> + <b>Production（隐藏）</b></div><div class="sp"></div><button class="btn" onclick="go(3)">← 返回调试</button>' +
-      '<button class="btn pri" onclick="openPublish()" ' + (ME && ME.user && ME.user.role === 'publisher' ? '' : 'disabled title="仅发布者可发布"') + '>发布 →</button>';
+    b.innerHTML = '<div class="sum">灰度目标：保存到 GitHub → Development → Production（隐藏，仅测试模式可见）</div><div class="sp"></div><button class="btn" onclick="go(3)">← 返回调试</button>' +
+      '<button class="btn pri" onclick="openPublish()" ' + (ME && ME.user && ME.user.role === 'publisher' ? '' : 'disabled title="仅发布者可开始灰度"') + '>开始灰度 →</button>';
   }
 }
 
@@ -184,7 +184,7 @@ function render1() {
   const mc = CFG.models;
   const drafts = ui.drafts;
   let draftHTML = '<div class="mut">加载中…</div>';
-  if (drafts) draftHTML = drafts.length ? drafts.map(d => '<div class="drow" onclick="openDraft(\'' + esc(d.slug) + '\')"><div style="flex:1;min-width:0"><b>' + esc(d.title || d.theme || d.slug) + '</b> <span class="mut">' + esc(d.slug) + '</span><br><span class="mut">' + esc((d.langs || []).join(' / ')) + ' · 第 ' + d.step + ' 步 · ' + esc(d.updatedBy) + ' ' + esc((d.updatedAt || '').slice(0, 16).replace('T', ' ')) + '</span></div>' + (d.published ? '<span class="pill p-green">已发布 ' + d.published + '</span>' : '') + '</div>').join('') : '<div class="mut">GitHub 上还没有向导草稿</div>';
+  if (drafts) draftHTML = drafts.length ? drafts.map(d => '<div class="drow" onclick="openDraft(\'' + esc(d.slug) + '\')"><div style="flex:1;min-width:0"><b>' + esc(d.title || d.theme || d.slug) + '</b> <span class="mut">' + esc(d.slug) + '</span><br><span class="mut">' + esc((d.langs || []).join(' / ')) + ' · 第 ' + d.step + ' 步 · ' + esc(d.updatedBy) + ' ' + esc((d.updatedAt || '').slice(0, 16).replace('T', ' ')) + '</span></div>' + (d.published ? '<span class="pill p-purple">已灰度 ' + d.published + '</span>' : '') + '</div>').join('') : '<div class="mut">GitHub 上还没有向导草稿</div>';
 
   $('#s1').innerHTML = '<div class="g2"><div>' +
     '<div class="card pad" style="margin-bottom:20px"><h3>频道名字 / 主题<span class="req">*</span></h3><div class="sub">一句话即可：经典作品、类型题材或原创设定</div>' +
@@ -725,38 +725,39 @@ function switchChatLang(l) { if (ChatTest.isRunning()) return; CH.lang = l; rend
 function passTest() {
   const t = testOf(CH.lang); t.passed = true; t.passedAt = new Date().toISOString();
   const nx = pubLangs().find(l => !(P.tests[l] || {}).passed);
-  toast(nx ? '已通过 · 下一个：' + L(nx).short : '全部语言测试通过，可进入发布');
+  toast(nx ? '已通过 · 下一个：' + L(nx).short : '全部语言测试通过，可开始灰度');
   if (nx) CH.lang = nx;
   render3(); renderActbar(); renderStepper(); saveDraftRemote(true);
 }
 
-// ================= STEP 4 · 发布 =================
+// ================= STEP 4 · 开始灰度 =================
 function render4() {
   const pub = P.published || {};
   const isPub = ME && ME.user && ME.user.role === 'publisher';
-  const cell = (x, okText) => x ? '<span class="pill p-green">✓ ' + okText + '</span><div class="hint">' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + (x.recordCount ? ' · ' + x.recordCount + ' 条' : '') + (x.consistent === false ? ' · <b style="color:var(--red)">回读不一致</b>' : '') + '</div>' : '<span class="pill p-gray">未发布</span>';
+  const cell = (x, okText, emptyText) => x ? '<span class="pill p-green">✓ ' + okText + '</span><div class="hint">' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + (x.recordCount ? ' · ' + x.recordCount + ' 条' : '') + (x.consistent === false ? ' · <b style="color:var(--red)">回读不一致</b>' : '') + '</div>' : '<span class="pill p-gray">' + (emptyText || '未发布') + '</span>';
   $('#s4').innerHTML = '<div class="envs"><div class="envc dev"><div class="nm">DEVELOPMENT · 可见</div><div class="mut">TestFlight / Xcode 调试包可见</div><ul><li>写入全部记录，<code>CD_isDeleted=0</code></li><li>可用真机再验一遍</li></ul></div><div class="arrow">→</div>' +
-    '<div class="envc prod"><div class="nm">PRODUCTION · 隐藏</div><div class="mut">App Store 用户暂不可见</div><ul><li>从 Development 回读后复制；<code>CD_Story</code> 与 <code>CD_StoryLocalePack</code> 置 <code>CD_isDeleted=1</code></li><li>正式上线：到工作室「发布中心」选公开模式</li></ul></div></div>' +
+    '<div class="envc prod"><div class="nm">PRODUCTION · 隐藏</div><div class="mut">App Store 用户暂不可见</div><ul><li>从 Development 回读后复制；<code>CD_Story</code> 与 <code>CD_StoryLocalePack</code> 置 <code>CD_isDeleted=1</code></li><li>正式发布：回工作台点「正式发布」</li></ul></div></div>' +
     (pubMaster() ? '' : '<div class="callout">本频道不发布中文版：中简母版只保存在 GitHub 草稿里，不写入 <code>story_' + esc(P.slug) + '</code>。</div>') +
-    (isPub ? '' : '<div class="callout warn">当前账号角色为 creator，只有 publisher 可以发布。可先「保存草稿」，由发布者打开同一草稿发布。</div>') +
+    (isPub ? '' : '<div class="callout warn">当前账号角色为 creator，只有 publisher 可以开始灰度。可先「保存草稿」，由发布者打开同一草稿开始灰度。</div>') +
     '<div class="card" style="margin-bottom:18px;overflow:hidden"><table><thead><tr><th>语言</th><th>模板 id</th><th>记录</th><th>审核 / 测试</th><th>① 模板 → GitHub</th><th>② Development</th><th>③ Production（隐藏）</th></tr></thead><tbody>' +
     pubLangs().map(l => { const p = pub[l] || {}; return '<tr><td><b>' + esc(L(l).short) + '</b> <span class="mut">' + l + '</span></td><td><code>story_' + esc(P.slug + L(l).sfx) + '</code></td><td>Story 1 · Character ' + chars().length + ' · LocalePack 1</td>' +
       '<td>' + (P.review[l] ? '<span class="pill p-green">审核✓</span> ' : '<span class="pill p-red">未审核</span> ') + ((P.tests[l] || {}).passed ? '<span class="pill p-green">测试✓</span>' : '<span class="pill p-red">未测试</span>') + '</td>' +
-      '<td>' + (p.saved ? '<span class="pill p-green">✓</span>' : '<span class="pill p-gray">—</span>') + '</td><td>' + cell(p.dev, '可见') + '</td><td>' + cell(p.prod, '已写入 · 隐藏') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<td>' + (p.saved ? '<span class="pill p-green">✓</span>' : '<span class="pill p-gray">—</span>') + '</td><td>' + cell(p.dev, '可见', '未写入') + '</td><td>' + cell(p.prod, '灰度中', '未发布') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
     '<div class="card pad" style="margin-bottom:18px;padding:14px 20px"><div class="row" style="flex-wrap:wrap;gap:18px;font-size:13px"><span>🖼 图片 ' + (1 + chars().length) + ' 张已在 COS（所有语言共用）</span><span>📄 模板快照 → GitHub templates/</span><span>🀄 中文对照 → GitHub wizard/（不写 CloudKit）</span><span>🧾 每步写入审计日志</span><div class="sp"></div>' +
-    '<button class="btn pri" onclick="openPublish()" ' + (isPub ? '' : 'disabled') + '>发布到 Dev + Prod（隐藏） →</button></div></div>' +
+    '<button class="btn pri" onclick="openPublish()" ' + (isPub ? '' : 'disabled') + '>开始灰度 →</button></div></div>' +
     '<div class="log" id="pubLog" style="display:none"></div><div id="pubDone"></div>';
 }
 function openPublish() {
-  if (!(ME && ME.user && ME.user.role === 'publisher')) { toast('仅发布者可发布'); return; }
-  modal('<div class="mh"><h2>二次确认 · 发布</h2><p>按语言依次：保存模板 → 写入 Development（可见）→ 复制到 Production（隐藏）。Production 隐藏状态下 App Store 用户不可见。</p></div><div class="mb">' +
+  if (!(ME && ME.user && ME.user.role === 'publisher')) { toast('仅发布者可开始灰度'); return; }
+  modal('<div class="mh"><h2>确认开始灰度</h2><p>按语言依次：保存到 GitHub → 写入 Development → 写入 Production（隐藏）。灰度中仅测试模式可见，App Store 用户不可见。</p></div><div class="mb">' +
     '<label class="ckline"><input type="checkbox" id="ck1" onchange="ckPub()"><span>' + pubLangs().length + ' 个语言均已审核并在模拟群聊中测试通过</span></label>' +
-    '<label class="ckline"><input type="checkbox" id="ck2" onchange="ckPub()"><span>我知道 Production 写入后需在「发布中心」选择公开模式才会对用户可见</span></label>' +
+    '<label class="ckline"><input type="checkbox" id="ck2" onchange="ckPub()"><span>我知道灰度后需回工作台点「正式发布」才会对所有用户可见</span></label>' +
     '</div>' +
-    '<div class="mf"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="pubBtn" disabled onclick="doPublish()">确认发布</button></div>');
+    '<div class="mf"><button class="btn" onclick="closeModal()">取消</button><button class="btn pri" id="pubBtn" disabled onclick="doPublish()">确认开始灰度</button></div>');
 }
 function ckPub() { $('#pubBtn').disabled = !($('#ck1').checked && $('#ck2').checked); }
 async function doPublish() {
+  if (BUSY) return;
   closeModal();
   const log0 = $('#pubLog'); log0.style.display = 'block'; log0.innerHTML = ''; $('#pubDone').innerHTML = '';
   // 每次重新取节点：render4Table() 会重建 #pubLog
@@ -770,7 +771,7 @@ async function doPublish() {
       const base = { slug: P.slug, lang: l, confirmSlug: P.slug };
       const id = P.slug + L(l).sfx;
       try {
-        line('', '[' + L(l).short + '] ① 保存模板 templates/' + esc(id) + '.json …');
+        line('', '[' + L(l).short + '] ① 保存到 GitHub templates/' + esc(id) + '.json …');
         let r = await W('publishSave', base); P.published[l] = r.published; line('ok', '　✓ 状态 ' + esc(r.status));
         line('', '[' + L(l).short + '] ② 写入 Development …');
         r = await W('publishDev', base); P.published[l] = r.published; line('ok', '　✓ ' + r.recordCount + ' 条记录 · CD_isDeleted=' + r.isDeleted + ' · hash ' + esc(r.hash));
@@ -782,8 +783,8 @@ async function doPublish() {
     }
   });
   save();
-  $('#pubDone').innerHTML = ok ? '<div class="card pad"><h3>✓ 发布完成</h3><div class="sub">Development 已可见；Production 已写入并隐藏。频道已出现在工作室「工作台」模板列表中（来源：wizard）。</div><div class="row"><a class="btn" href="/">打开工作台</a><div class="sp"></div><a class="btn pri" href="/">去发布中心正式上线 →</a></div></div>'
-    : '<div class="callout err">发布中断。已完成的步骤已生效（幂等），修复问题后可再次点击发布，会按相同 recordName 覆盖。</div>';
+  $('#pubDone').innerHTML = ok ? '<div class="card pad"><h3>✓ 已开始灰度</h3><div class="sub">Production 已写入并隐藏，仅测试模式可见。频道已出现在工作台列表中，状态为「灰度中」。</div><div class="row"><a class="btn" href="/">打开工作台</a><div class="sp"></div><a class="btn pri" href="/">去工作台正式发布 →</a></div></div>'
+    : '<div class="callout err">开始灰度中断。已完成的步骤已生效（幂等），修复问题后可再次点击开始灰度，会按相同 recordName 覆盖。</div>';
   render4Table();
 }
 function render4Table() { const log = $('#pubLog').innerHTML, done = $('#pubDone').innerHTML; render4(); $('#pubLog').style.display = log ? 'block' : 'none'; $('#pubLog').innerHTML = log; $('#pubDone').innerHTML = done; }

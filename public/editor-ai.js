@@ -141,7 +141,7 @@
       else if (f === 'charSystemPrompt') { card.querySelector('.c-prompt').value = curText(v); }
     }
     if (typeof localValidate === 'function') localValidate();
-    toast('已填入编辑器，记得点「保存模板」');
+    toast('已填入编辑器，记得点主按钮同步');
     closeAi();
   };
 
@@ -192,7 +192,7 @@
       upState(f, 'ok', '<span class="sp"><b>AI 生成并上传成功 · URL 已自动填入</b><br><span class="mono">' + esc(sig.key) + '</span></span><span class="pill p-green">R7 ✓</span>');
       input.dispatchEvent(new Event('input', { bubbles: true }));
       if (typeof localValidate === 'function') localValidate();
-      toast('已填入编辑器，记得点「保存模板」'); closeAi();
+      toast('已填入编辑器，记得点主按钮同步'); closeAi();
     } catch (e) {
       if (AI) { AI.error = '上传失败：' + (e.message || e); AI.loading = false; }
       renderAi(); if (btn) { btn.disabled = false; btn.textContent = '采用并上传'; }

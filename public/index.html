@@ -4,15 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>纽扣群岛 · 频道工作室</title>
-<link rel="stylesheet" href="/styles.css?v=20261226a">
+<link rel="stylesheet" href="/styles.css?v=20261231a">
 </head>
 <body>
 
 <div class="topbar">
   <div class="brand"><span class="logo">纽</span>频道工作室 <small>Channel Studio</small></div>
   <div class="sp"></div>
-  <span class="env"><i class="dot"></i> DEVELOPMENT · 可写</span>
-  <span class="env read"><i class="dot"></i> PRODUCTION · 只读镜像</span>
+  <span class="env"><i class="dot"></i> 未发布 → 灰度中 → 已发布</span>
   <span class="who" id="who">–</span>
   <button class="btn sm" onclick="logout()">退出</button>
 </div>
@@ -23,7 +22,7 @@
     <a href="/wizard" style="display:flex;align-items:center;gap:9px;margin:0 0 14px;padding:10px 12px;border-radius:10px;background:linear-gradient(90deg,#F5F3FF,#EAF2FF);border:1px solid #DDD6FE;color:#5B21B6;font-weight:800;font-size:13px;text-decoration:none">✦ AI 创建频道<span style="margin-left:auto;font-size:9.5px;color:#fff;background:linear-gradient(90deg,#7C3AED,#0B5FD9);padding:1px 7px;border-radius:10px">NEW</span></a>
     <div class="grp">工作区</div>
     <div class="navi on" data-go="1"><span class="ic">▦</span>工作台 / 模板<span class="cnt" id="cntTpl">0</span></div>
-    <div class="grp" style="margin-top:18px">发布与治理</div>
+    <div class="grp" style="margin-top:18px">治理</div>
     <div class="navi" data-go="5"><span class="ic">◉</span>一致性看板 / 日志</div>
     <div class="foot"><b id="containerName">iCloud.…</b><br>私钥仅存服务端 · 创作者不接触<br>App 工程零改动 · 状态层 GitHub</div>
   </aside>
@@ -31,7 +30,7 @@
   <main>
     <!-- 1 工作台 -->
     <section class="screen on" id="s1">
-      <div class="ph"><div><h1>工作台</h1><p>模板保存在 GitHub · 写入 Development · 发布 Production，逐层可见</p></div>
+      <div class="ph"><div><h1>工作台</h1><p>未发布 → 开始灰度（仅测试模式可见）→ 正式发布（所有用户可见）</p></div>
         <div class="sp"></div>
         <button class="btn" onclick="importJSON()">导入 JSON</button>
         <button class="btn pri" onclick="newTemplate()">+ 新建模板</button></div>
@@ -39,11 +38,10 @@
       <div class="callout warn" id="visNotice" style="display:none"></div>
       <div class="card"><div class="tpl-filter" id="tplFilter"></div><table id="tplTable"></table></div>
       <div class="card" id="legacyBox" style="margin-bottom:18px;display:none"></div>
-      <div class="callout"><b>四阶段流水线：</b>① 保存模板到 GitHub → ② 写入 Development（草稿 <code>CD_isDeleted=1</code>，App 列表隐藏）→ ③ 定稿并重写（<code>CD_isDeleted=0</code>，数据层可显示）→ ④ 发布阶段二次确认复制到 Production。Production 没有任何字段级编辑入口。</div>
-      <div class="callout warn"><b>边界：</b>「可显示（数据层）」只表示 <code>CD_Story</code> 与 <code>CD_StoryLocalePack</code> 均已定稿；某台设备是否真的显示，还取决于 App 的内容语言（现为 UI 语言优先）与该频道的 <code>CD_locale / CD_regions</code>。存量 UUID recordName 频道不属于工作室模板，显示「— · 非工作室模板」，不计入可见性 KPI。</div>
+      <div class="callout"><b>三状态：</b>「未发布」尚未写入 Production；点「开始灰度」一次完成保存到 GitHub、写入 Development、写入 Production（隐藏，仅测试模式可见）；灰度验证后点「正式发布」对所有用户可见。已发布频道再编辑点「更新已发布版」，不会降回灰度。</div>
     </section>
 
-    <!-- 剧本工作区：身份条 + 阶段进度（编辑 / 校验与写入 / 发布） -->
+    <!-- 剧本工作区：身份条 + 当前状态 -->
     <div class="wsbar" id="wsBar" style="display:none">
       <button class="btn sm" onclick="go(1)">← 返回工作台</button>
       <div class="wsid"><b id="wsTitle">—</b><span class="mono" id="wsSlug"></span><span id="wsBadge"></span></div>
@@ -55,17 +53,11 @@
       <div class="ph"><div><h1>编辑 <span class="pill p-amber" id="edStatus">未加载</span></h1>
         <p id="edSub">从工作台选择模板，或新建</p>
         <div class="hint" id="edStateHint"></div></div><div class="sp"></div>
-        <div class="statusctl"><label for="f_tplStatus">内容状态</label>
-          <select id="f_tplStatus" onchange="syncStatusHint()">
-            <option value="draft">草稿 · 写入后隐藏</option>
-            <option value="testing">已定稿 · 写入后可显示</option>
-          </select></div>
         <button class="btn" onclick="importJSONToEditor()">导入 JSON</button>
         <button class="btn" onclick="loadSample()">载入样例：琪琪的世界</button>
-        <button class="btn" onclick="saveTemplate()">保存模板</button>
-        <button class="btn pri" onclick="doPreview()">校验并预览 →</button></div>
-      <div class="callout"><b>状态说明：</b>「草稿」写入 Development 后 <code>CD_isDeleted=1</code>，App 列表隐藏；「已定稿」写入后为 0，数据层可显示。「保存模板」只写 GitHub 模板与状态，要让 App 可显示还需点「写入 Development」，或直接在工作台行内点「定稿并写入 Development」。</div>
-      <div class="callout warn" id="sampleBanner" style="display:none;margin-bottom:16px"><b>样例：琪琪的世界</b> · 由 App 既有剧本转写，供参考写法。图片 URL 为占位地址，部分章节关键词为补位示例。<b>请先修改模板 id 与图片 URL 再保存</b>；<code>qiqi_world_reference</code> 禁止保存 / 写入 Development。</div>
+        <button class="btn pri releaseBtn" onclick="doRelease()">开始灰度</button></div>
+      <div class="callout"><b>说明：</b>没有单独的保存草稿。点主按钮一次完成保存到 GitHub → 写入 Development → 写入 Production；未点就离开，修改会丢失。右侧实时校验不通过时不能灰度/发布。</div>
+      <div class="callout warn" id="sampleBanner" style="display:none;margin-bottom:16px"><b>样例：琪琪的世界</b> · 由 App 既有剧本转写，供参考写法。图片 URL 为占位地址，部分章节关键词为补位示例。<b>请先修改模板 id 与图片 URL</b>；<code>qiqi_world_reference</code> 禁止开始灰度。</div>
       <div class="edgrid"><div>
         <div class="card pad" style="margin-bottom:16px">
           <div class="sechd"><h3>① 故事 / 频道信息</h3><span class="pill p-blue">CD_Story × 1</span><div class="sp"></div><span class="pill p-gray">recordName 自动生成</span></div>
@@ -90,7 +82,7 @@
               </select><span class="hint">决定 CD_StoryLocalePack.CD_locale；内容不翻译</span></div>
             <div class="f"><label>地区白名单 CD_regions</label><input id="f_regions" type="text" placeholder="US,CA,GB">
               <span class="hint">逗号分隔 ISO 3166-1 大写两位码；留空 = 仅按语言匹配</span></div>
-            <div class="f full"><div class="callout" style="margin-bottom:0;font-size:11.5px"><b>频道语言包：</b>本模板写入 Development 时自动物化 1 条
+            <div class="f full"><div class="callout" style="margin-bottom:0;font-size:11.5px"><b>频道语言包：</b>本模板开始灰度时自动物化 1 条
               <code>CD_StoryLocalePack</code>（<code>recordName = loc_&lt;id&gt;_&lt;locale&gt;</code>），
               <code>CD_storyId</code> 由服务端回填为 <code>story_&lt;id&gt;</code>。它是<b>频道可见性绑定表</b>，不装译文、不启用 <code>CD_payload</code>；
               英文 / 日文 / 韩文剧本请用<b>独立模板 id</b> 各做一套完整角色与提示词。</div></div>
@@ -102,7 +94,7 @@
             <button class="btn sm" onclick="addCharacter()">+ 添加角色</button></div>
           <div class="chartabs" id="charTabs"></div>
           <div id="charList"></div>
-          <div class="callout" style="margin-bottom:0">用上方 tab 切换角色，一次只编辑一个；tab 显示头像缩略图，<b>红点</b>表示该角色有必填未补（含头像 URL）。恰好 1 个角色需勾选「我」（<code>CD_isUser=1</code>），否则 App 无法发言。每个角色可单独设置「是否已删除」（<code>CD_isDeleted</code>，=1 时 App 隐藏该角色；草稿期整频道隐藏优先，定稿后按角色设置生效；「我」不能标记已删除）与「是否时效敏感」（<code>CD_isTimeSensitive</code>，内容与时事相关选「是」，模板未填时默认按 1 写入）。<code>CD_storyId</code> 由服务端自动关联。角色 <code>key</code> 会与模板 id 组合成 <code>CD_characterKey = &lt;id&gt;_&lt;key&gt;</code>，作为贴纸配置主键；不同语言 / 频道模板的角色 key 天然独立，可分别调整提示词与贴纸频率。</div>
+          <div class="callout" style="margin-bottom:0">用上方 tab 切换角色，一次只编辑一个；tab 显示头像缩略图，<b>红点</b>表示该角色有必填未补（含头像 URL）。恰好 1 个角色需勾选「我」（<code>CD_isUser=1</code>），否则 App 无法发言。每个角色可单独设置「是否已删除」（<code>CD_isDeleted</code>，=1 时 App 隐藏该角色；灰度/发布后按角色设置生效；「我」不能标记已删除）与「是否时效敏感」（<code>CD_isTimeSensitive</code>，内容与时事相关选「是」，模板未填时默认按 1 写入）。<code>CD_storyId</code> 由服务端自动关联。角色 <code>key</code> 会与模板 id 组合成 <code>CD_characterKey = &lt;id&gt;_&lt;key&gt;</code>，作为贴纸配置主键；不同语言 / 频道模板的角色 key 天然独立，可分别调整提示词与贴纸频率。</div>
         </div>
 
         <div class="card pad" style="margin-bottom:16px">
@@ -120,52 +112,20 @@
             <div class="f full"><label>提示词 CD_systemPrompt</label><textarea id="f_eaPrompt"></textarea></div></div>
         </div>
       </div>
-      <div class="card pad valid"><h3>实时校验</h3><div class="sub">R1–R14 · R19–R23 · 不通过禁止写入</div>
+      <div class="card pad valid"><h3>实时校验</h3><div class="sub">R1–R14 · R19–R23 · 不通过禁止灰度/发布</div>
         <div id="checkList"></div><div class="vsum" id="vsum">—</div>
-        <button class="btn pri" style="width:100%;margin-bottom:8px" onclick="doPreview()">校验并预览 →</button>
-        <button class="btn" style="width:100%" onclick="doApply()">写入 Development</button>
-        <div class="callout warn" style="font-size:11.5px;margin-bottom:0">写入目标固定 Development；Production 只能通过发布阶段复制。</div>
+        <button class="btn pri releaseBtn" style="width:100%" onclick="doRelease()">开始灰度</button>
+        <div class="callout warn" style="font-size:11.5px;margin-bottom:0">一次完成：保存到 GitHub → 写入 Development → 写入 Production。</div>
       </div></div>
       <div class="nextbar" id="nextBar2"></div>
     </section>
 
-    <!-- 3 校验与写入（工作区阶段二） -->
-    <section class="screen" id="s3">
-      <div class="ph"><div><h1>校验与写入</h1><p>Dry-run · 先看清楚要写什么，再决定写入</p></div><div class="sp"></div>
-        <button class="btn" onclick="go(2)">← 返回编辑</button>
-        <button class="btn pri" onclick="doApply()">写入 Development</button></div>
-      <div class="envhero"><div><div class="big">DEVELOPMENT</div>
-        <div class="d">目标环境 · 唯一可写 · <span class="mono" id="previewContainer">—</span></div></div>
-        <div class="sp" style="flex:1"></div><span class="pill p-green" id="previewChecks">—</span><span class="pill p-blue" id="previewCount">—</span></div>
-      <div class="callout risk"><b>Production 不提供写入入口。</b>要上线必须走「发布」阶段，由服务端从 Development 回读后复制，并经二次确认。</div>
-      <div id="opList"></div>
-      <div class="nextbar" id="nextBar3"></div>
-      <div class="callout"><b>更新机制：</b>写错时回到编辑器改 JSON，再点「写入 Development」按同一组 <code>recordName</code> 幂等覆盖；快照存于 GitHub，Production 不受影响直到重新发布。</div>
-    </section>
-
-    <!-- 4 发布（工作区阶段三） -->
-    <section class="screen" id="s4">
-      <div class="ph"><div><h1>发布</h1><p>Development → Production · 唯一写线上的路径</p></div><div class="sp"></div>
-        <button class="btn" onclick="loadStatus()">刷新 diff</button>
-        <button class="btn pri" onclick="openConfirm()">发布到 Production →</button></div>
-      <div class="envhero"><div><div class="big" style="font-size:17px" id="pubTitle">—</div>
-        <div class="d" id="pubSummary">—</div></div><div class="sp" style="flex:1"></div><span class="pill p-amber" id="pubState">—</span></div>
-      <div class="diffgrid">
-        <div class="card pad diffcol"><h3><span class="pill p-blue">源 · DEVELOPMENT</span> 可编辑、可测试</h3><div id="diffList"></div></div>
-        <div class="card pad diffcol"><h3><span class="pill p-gray">目标 · PRODUCTION</span> 只读镜像</h3>
-          <div class="readonly">🔒 无任何字段级编辑入口 · 不接受前端传入字段值</div>
-          <div class="diffrow lock"><div class="t">将由服务端从 Development 回读后覆盖</div><div class="d">已存在 → forceReplace；不存在 → create；稳定 recordName 保证重放安全</div></div>
-          <div class="diffrow lock"><div class="t">发布后</div><div class="d">逐字段回读比对，结果写入一致性看板与操作日志</div></div></div>
-      </div>
-      <div class="callout warn"><b>二次确认要求：</b>选择发布模式并勾选「已在 Development 测试通过」；服务端签发 5 分钟令牌并重新校验状态。草稿 / 未测试模板不可发布。</div>
-    </section>
-
     <!-- 5 看板 -->
     <section class="screen" id="s5">
-      <div class="ph"><div><h1>一致性看板 & 操作日志</h1><p>Production 只允许通过「重新发布」修复，不提供字段编辑</p></div><div class="sp"></div>
+      <div class="ph"><div><h1>一致性看板 & 操作日志</h1><p>差异通过「更新灰度版 / 更新已发布版」修复，不提供字段编辑</p></div><div class="sp"></div>
         <select id="dashSlug" style="width:220px" onchange="loadDashboard()"></select><button class="btn" onclick="loadDashboard()">刷新</button><button class="btn" onclick="go(1)">返回工作台</button></div>
       <div class="kpis" style="grid-template-columns:repeat(4,1fr)" id="dashKpis"></div>
-      <div class="card" style="margin-bottom:18px;padding:20px"><div class="sechd"><h3>Drift / 待发布差异</h3><div class="sp"></div><span class="pill p-amber">修复方式唯一：重新发布</span></div>
+      <div class="card" style="margin-bottom:18px;padding:20px"><div class="sechd"><h3>Drift / 待发布差异</h3><div class="sp"></div><span class="pill p-amber">修复方式：更新灰度版 / 更新已发布版</span></div>
         <table id="driftTable"></table></div>
       <div class="card" style="padding:20px"><div class="sechd"><h3>操作日志</h3><div class="sp"></div><span class="pill p-gray">谁 / 何时 / 动作 / 环境 / 快照</span></div>
         <table id="logTable"></table></div>
@@ -180,22 +140,13 @@
     <div class="callout warn" id="loginErr" style="display:none;margin-bottom:0"></div></div>
   <div class="mf"><button class="btn pri" onclick="doLogin()">登录</button></div></div></div>
 
-<!-- publish confirm -->
-<div class="mask" id="confirmMask"><div class="modal"><div class="mh"><h2>二次确认 · 发布到 Production</h2><p>此操作会把 Development 的内容复制到线上环境。选择发布模式：测试可见仅开启测试模式的用户能看到，公开则所有用户可见。仅在 Development「可显示（数据层）」时允许确认发布。</p></div>
-  <div class="mb"><div class="flowline"><div class="box dev">Development<br><span style="font-weight:400;font-size:10.5px">源 · 已测试</span></div>
-    <div class="arw">→</div><div class="box prod">Production<br><span style="font-weight:400;font-size:10.5px">目标 · 只读镜像</span></div></div>
-    <table style="margin-bottom:16px" id="confirmInfo"></table>
-    <div class="f" style="margin-bottom:12px"><label>发布模式</label>
-      <label class="ckline" style="margin-bottom:6px"><input type="radio" name="pubMode" value="beta" checked onchange="syncConfirmMode()"><span><b>测试可见</b>（默认）· 写入 Production 但双门隐藏，仅测试模式用户可见</span></label>
-      <label class="ckline" style="margin-bottom:0"><input type="radio" name="pubMode" value="public" onchange="syncConfirmMode()"><span><b>公开</b> · 所有用户可见</span></label></div>
-    <div class="callout warn" id="betaHashWarn" style="display:none;font-size:11.5px;margin:0 0 12px"></div>
-    <label class="ckline"><input type="checkbox" id="ckok" onchange="checkConfirm()"><span id="ckokLabel">我已确认该频道已在 <b>Development</b> 环境测试通过，现发布为<b>测试可见</b>（仅开启测试模式的用户可见，普通用户隐藏）。</span></label>
-    <div class="callout risk" style="font-size:11.5px;margin:14px 0 0">发布后 Production 与 Development 逐字段比对；若仍有差异，只能通过「重新发布」修复。</div></div>
-  <div class="mf"><button class="btn" id="pubCancel" onclick="closeConfirm()">取消</button><button class="btn pri" id="pubbtn" disabled onclick="doPublish()">确认发布</button></div></div></div>
+<!-- formal publish confirm -->
+<div class="mask" id="confirmMask"><div class="modal"><div class="mh"><h2>正式发布</h2><p id="formalText">正式发布后所有用户可见。</p></div>
+  <div class="mf"><button class="btn" id="pubCancel" onclick="closeConfirm()">取消</button><button class="btn pri" id="pubbtn" onclick="doFormalPublish()">确认正式发布</button></div></div></div>
 
 <!-- unsaved guard -->
-<div class="mask" id="dirtyMask"><div class="modal"><div class="mh"><h2>有未保存的修改</h2><p>当前剧本的编辑内容尚未保存到 GitHub，离开后将丢失。</p></div>
-  <div class="mf"><button class="btn" onclick="dirtyChoice('stay')">留在编辑</button><button class="btn" onclick="dirtyChoice('discard')">放弃修改</button><button class="btn pri" onclick="dirtyChoice('save')">保存并继续</button></div></div></div>
+<div class="mask" id="dirtyMask"><div class="modal"><div class="mh"><h2>有未保存的修改</h2><p>当前修改尚未灰度/发布，离开后将丢失（没有单独存草稿）。</p></div>
+  <div class="mf"><button class="btn" onclick="dirtyChoice('stay')">留在编辑</button><button class="btn" onclick="dirtyChoice('discard')">放弃修改</button></div></div></div>
 
 <div class="mask" id="aiMask"><div class="modal ai-modal" id="aiModal"></div></div>
 <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
@@ -203,7 +154,7 @@
 <div class="notices" id="notices"></div>
 <div class="toast" id="toast"></div>
 
-<script src="/app.js?v=20261226a"></script>
+<script src="/app.js?v=20261231a"></script>
 <script src="/editor-ai.js"></script>
 </body>
 </html>
