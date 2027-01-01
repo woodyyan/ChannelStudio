@@ -377,6 +377,13 @@ function renderTplTable() {
 /* ---------- 灰度 / 正式发布 / 更新（合并动作） ---------- */
 /// 一次完成：(保存 GitHub) → 写入 Development → confirm 令牌 → 写入 Production。
 /// mode: beta=灰度隐藏，public=正式发布/更新已发布版。
+function announcementResultText(result) {
+  const status = result.announcement && result.announcement.status;
+  if (status === 'created') return '。已创建上新通知';
+  if (status === 'already-created') return '。上新通知已存在（没有重复发送）';
+  if (status === 'pending') return '。上新通知待重试';
+  return '';
+}
 async function runRelease(slug, mode, saveStep, label) {
   if (S.busy) { toast('正在处理中，请稍候'); return false; }
   if (!isPublisher()) { toast('仅发布者可灰度/发布'); return false; }
@@ -394,7 +401,7 @@ async function runRelease(slug, mode, saveStep, label) {
     await loadTemplates();
     hideProgress();
     notice('success', (mode === 'beta' ? '灰度已更新（仅测试模式可见）' : '已发布（所有用户可见）') + '：' + d.recordCount + ' 条记录' +
-      (d.consistent ? '' : '，回读存在差异，请查看一致性看板') + (d.warning ? '。⚠ ' + d.warning : ''));
+      (d.consistent ? '' : '，回读存在差异，请查看一致性看板') + announcementResultText(d) + (d.warning ? '。⚠ ' + d.warning : ''));
     return true;
   } catch (e) {
     hideProgress();
@@ -426,7 +433,7 @@ function openFormalPublish(slug) {
   if (!t || channelState(t) !== 'beta') { toast('状态已变化，请刷新列表'); loadTemplates(); return; }
   if (hasUnsynced(t)) { toast('有未同步修改，请先点「更新灰度版」再正式发布'); return; }
   S.formalSlug = slug;
-  $('#formalText').textContent = '「' + t.title + '」（' + slug + '）正式发布后所有用户可见。';
+  $('#formalText').textContent = '「' + t.title + '」（' + slug + '）正式发布后所有用户可见；若已开启推送，将向订阅该内容语言的用户发送上新提醒。';
   $('#confirmMask').classList.add('on');
 }
 function closeConfirm() { $('#confirmMask').classList.remove('on'); S.formalSlug = null; }
@@ -442,7 +449,7 @@ async function doFormalPublish() {
     setProgressStage('刷新列表…');
     await loadTemplates();
     hideProgress();
-    notice('success', '已正式发布（所有用户可见）：' + d.recordCount + ' 条记录' + (d.consistent ? '' : '，回读存在差异，请查看一致性看板') + (d.warning ? '。⚠ ' + d.warning : ''));
+    notice('success', '已正式发布（所有用户可见）：' + d.recordCount + ' 条记录' + (d.consistent ? '' : '，回读存在差异，请查看一致性看板') + announcementResultText(d) + (d.warning ? '。⚠ ' + d.warning : ''));
   } catch (e) { hideProgress(); notice('error', '正式发布失败：' + e.message); await loadTemplates().catch(() => {}); }
   finally { S.busy = false; hideProgress(); }
 }

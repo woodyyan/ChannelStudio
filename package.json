@@ -10,6 +10,7 @@
     "hash": "node scripts/hash-password.js",
     "check": "node scripts/verify-env.js",
     "test:local": "node scripts/test-local.js",
-    "test:wizard": "node scripts/test-wizard.js"
+    "test:wizard": "node scripts/test-wizard.js",
+    "test:announcements": "node scripts/test-announcements.js"
   }
 }
