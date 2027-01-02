@@ -11,11 +11,17 @@ module.exports = wrap(async (req, res) => {
   const actor = requirePublisher(req, res); if (!actor) return;
   const { template, sha, status } = await readBody(req);
   if (template && slugId(template) === config.sampleId) return json(res, 400, { error: config.sampleId + ' 是参考样例，禁止保存；请先修改模板 id' });
+  if (!template || typeof template !== 'object') return json(res, 400, { error: '缺模板' });
+  const slug = slugId(template);
+  if (!/^[a-z0-9_]+$/.test(slug)) return json(res, 400, { error: '模板 id 非法' });
+  // 保持已有存量频道的真实 recordName；普通编辑不能把 UUID 模板变成新记录。
+  const existing = await gh.getTemplate(slug);
+  if (!sha && existing) return json(res, 409, { error: '模板 ' + slug + ' 已存在，请从工作台打开它编辑，不要新建覆盖', conflict: true });
+  if (sha && (!existing || existing.sha !== sha)) return json(res, 409, { error: '模板已变化，请刷新后重试', conflict: true });
+  if (existing && existing.template.legacy && existing.template.legacy.recordNames) template.legacy = existing.template.legacy;
+  else if (template.legacy) return json(res, 400, { error: '存量频道请通过工作台 CloudKit 存量导入功能关联，不能手工改 recordName' });
   const vr = validateTemplate(template);
   if (!vr.ok) return json(res, 400, { error: '校验未通过', errors: vr.errors, checks: vr.checks });
-  const slug = slugId(template);
-  // 新建/样例/导入填已有 slug 且无 sha 时禁止覆盖已有频道（防降级已发布）
-  if (!sha && await gh.getTemplate(slug)) return json(res, 409, { error: '模板 ' + slug + ' 已存在，请从工作台打开它编辑，不要新建覆盖', conflict: true });
   // 新建 / 导入 / 载入样例后前端没有 sha；补读兜底已下沉到 gh.putFile，此处无需重复。
   let saved;
   try {

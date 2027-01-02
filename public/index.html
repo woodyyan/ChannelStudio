@@ -38,7 +38,7 @@
       <div class="callout warn" id="visNotice" style="display:none"></div>
       <div class="card"><div class="tpl-filter" id="tplFilter"></div><table id="tplTable"></table></div>
       <div class="card" id="legacyBox" style="margin-bottom:18px;display:none"></div>
-      <div class="callout"><b>三状态：</b>「未发布」尚未写入 Production；点「开始灰度」一次完成保存到 GitHub、写入 Development、写入 Production（隐藏，仅测试模式可见）；灰度验证后点「正式发布」对所有用户可见。已发布频道再编辑点「更新已发布版」，不会降回灰度。</div>
+      <div class="callout"><b>三状态：</b>「未发布」尚未写入 Production；点「开始灰度」一次完成保存到 GitHub、写入 Development、写入 Production（隐藏，仅测试模式可见）；灰度验证后点「正式发布」对所有用户可见。已发布频道默认更新公开版；如需下架，请在编辑页明确选择隐藏并确认。</div>
     </section>
 
     <!-- 剧本工作区：身份条 + 当前状态 -->
@@ -62,6 +62,18 @@
         <div class="card pad" style="margin-bottom:16px">
           <div class="sechd"><h3>① 故事 / 频道信息</h3><span class="pill p-blue">CD_Story × 1</span><div class="sp"></div><span class="pill p-gray">recordName 自动生成</span></div>
           <div class="form reqmark">
+            <div class="f full"><div class="callout" style="margin-bottom:0">
+              <b>Production 发布可见性</b><div class="hint" id="releaseCurrent"></div>
+              <div class="form" style="margin-top:8px">
+                <div class="f"><label>主记录 CD_Story · CD_isDeleted</label>
+                  <select id="f_storyReleaseHidden" onchange="chooseReleaseVisibility()"><option value="1">1 · 隐藏（灰度）</option><option value="0">0 · 公开（正式发布）</option></select>
+                </div>
+                <div class="f"><label>语言包 CD_StoryLocalePack · CD_isDeleted</label>
+                  <select id="f_packReleaseHidden" onchange="chooseReleaseVisibility()"><option value="1">1 · 隐藏</option><option value="0">0 · 公开</option></select>
+                </div>
+              </div>
+              <div class="hint">仅选择目标值，点击主按钮才写入。主记录为 0 时语言包强制为 0；主记录为 1 时语言包可选。更改已公开状态需再次确认。</div>
+            </div></div>
             <div class="f"><label>模板 id（slug）<span class="req">*</span></label><input id="f_id" type="text" placeholder="midnight_bakery"><span class="hint">生成 <code>story_&lt;id&gt;</code> · 不可重复</span></div>
             <div class="f"><label>标题 CD_title<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiField('title')">✦ AI</button></label><input id="f_title" type="text"></div>
             <div class="f full"><label>介绍 CD_intro<span class="req">*</span><button type="button" class="ai-btn" onclick="openAiField('intro')">✦ AI</button></label><textarea id="f_intro"></textarea></div>
@@ -155,7 +167,7 @@
 <div class="notices" id="notices"></div>
 <div class="toast" id="toast"></div>
 
-<script src="/app.js?v=20270102-status"></script>
+<script src="/app.js?v=20270102-storygate"></script>
 <script src="/editor-ai.js"></script>
 </body>
 </html>

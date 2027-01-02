@@ -132,5 +132,30 @@ assert.equal(shouldQueueAnnouncement({...base, isLegacy: true}), false);
   assert.equal(result.announcement.status, 'pending');
   assert.equal(announcementAttempts, 0);
   console.log('OK  publish 集成：灰度 / 首次公开 / 通知失败重试 / 更新 / 禁用 / 回读不一致均符合预期');
+  // Reproduce the user's actual Production data: hidden Story, public LocalePack.
+  mismatch = false; meta = { status: 'beta' }; announcementAttempts = 0; announcementRecord = null;
+  process.env.CHANNEL_ANNOUNCEMENTS_ENABLED = 'false';
+  prod = bundle(betaRecords.map(r => r.recordType === 'CD_StoryLocalePack' ? {...r, fields:{...r.fields, CD_isDeleted:v(0)}} : r));
+  const flags = () => ['CD_Story','CD_StoryLocalePack'].map(t=>prod.byType[t][0].fields.CD_isDeleted.value);
+  assert.deepStrictEqual(flags(),[1,0]);
+  let confirmation = await studio.confirm(slug, actor, {checked:true,mode:'beta',packHidden:0});
+  await assert.rejects(()=>studio.publish(slug,actor,confirmation.token,'beta',1), /令牌无效/);
+  result = await studio.publish(slug,actor,confirmation.token,'beta',0);
+  assert(result.consistent);assert.deepStrictEqual(flags(),[1,0]);assert.equal(meta.status,'beta');
+  await assert.rejects(()=>studio.confirm(slug,actor,{checked:true,mode:'public',packHidden:1}),/必须为 0/);
+  confirmation = await studio.confirm(slug,actor,{checked:true,mode:'public',packHidden:0});
+  result = await studio.publish(slug,actor,confirmation.token,'public',0);
+  assert(result.consistent);assert.deepStrictEqual(flags(),[0,0]);assert.equal(meta.status,'published');
+  await assert.rejects(()=>studio.confirm(slug,actor,{checked:true,mode:'beta'}),/不能降回灰度/);
+  await assert.rejects(()=>studio.confirm(slug,actor,{checked:true,mode:'hide',packHidden:1}),/明确确认下架/);
+  confirmation = await studio.confirm(slug,actor,{checked:true,mode:'hide',packHidden:1,confirmHide:true});
+  result = await studio.publish(slug,actor,confirmation.token,'hide',1);
+  assert(result.consistent);assert.deepStrictEqual(flags(),[1,1]);assert.equal(meta.status,'beta');assert.equal(result.announcement.status,'not-requested');
+  await assert.rejects(()=>studio.publish(slug,actor,confirmation.token,'hide',1),/只能明确下架/);
+  confirmation = await studio.confirm(slug,actor,{checked:true,mode:'public',packHidden:0});
+  await studio.publish(slug,actor,confirmation.token,'public',0);
+  assert.deepStrictEqual(flags(),[0,0]);
+  console.log('OK  主记录隐藏 / 语言包公开可灰度、可发布；正式双 0；语言包绑定令牌；显式下架有确认');
+
 
 })().catch(error => { console.error(error); process.exitCode = 1; });

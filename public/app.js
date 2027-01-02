@@ -76,9 +76,9 @@ function setHash(h) {
 function curTemplate() { return S.templates.find(t => t.slug === S.cur.slug) || null; }
 function isDirty() {
   if (S.savedSnapshot === null) return false;
-  try { return JSON.stringify(collectTemplate()) !== S.savedSnapshot; } catch (e) { return false; }
+  try { return JSON.stringify(collectTemplate()) !== S.savedSnapshot || JSON.stringify(S.releaseChoice) !== S.savedReleaseChoice; } catch (e) { return false; }
 }
-function markClean() { try { S.savedSnapshot = JSON.stringify(collectTemplate()); } catch (e) { S.savedSnapshot = null; } renderWsBar(); }
+function markClean() { try { S.savedSnapshot = JSON.stringify(collectTemplate()); S.savedReleaseChoice = JSON.stringify(S.releaseChoice); } catch (e) { S.savedSnapshot = null; } renderWsBar(); }
 let _pendingNav = null;
 function guardDirty(next) {
   if (!isDirty()) { next(); return; }
@@ -190,19 +190,17 @@ function visEnv(t, key) {
   const v = S.visibility && S.visibility[t.slug];
   return v && v[key] ? v[key] : null;
 }
-/// 三状态：以 Production 双门为准（与 lib/visibility.js releaseState 同口径）。
+/// 生命周期只按主记录判断；语言包是否公开是独立提示。
 function channelState(t) {
   const env = visEnv(t, 'prod');
-  if (!env || env.unknown || env.gateConflict) return 'error';
+  if (!env || env.unknown || env.storyConflict) return 'error';
   if (!env.count && !env.storySeen && !env.packSeen) return 'unpublished';
   if (!env.storySeen) return 'error';
-  if (!env.packSeen) {
-    if (!t.legacy) return 'error';
-    return env.storyHidden ? 'beta' : 'published';
-  }
-  if (env.storyHidden && env.packHidden) return 'beta';
-  if (!env.storyHidden && !env.packHidden) return 'published';
-  return 'error';
+  return env.storyHidden ? 'beta' : 'published';
+}
+function channelWarning(t) {
+  const env = visEnv(t, 'prod');
+  return env && env.releaseWarning || null;
 }
 const STATE_LABEL = { unpublished: '未发布', beta: '灰度中', published: '已发布', error: '状态异常' };
 function channelIssue(t) {
@@ -341,6 +339,7 @@ function openTest(slug) { window.open('/test?slug=' + encodeURIComponent(slug), 
 function tplRow(t) {
   const act = primaryAction(t);
   const issue = channelIssue(t);
+  const warning = channelWarning(t);
   return '<tr><td><b class="rowlink" title="进入编辑" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
     '<div class="vis-note"><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' +
     (t.regions ? ' <span class="mono">' + esc(t.regions) + '</span>' : '') +
@@ -348,11 +347,12 @@ function tplRow(t) {
     (t.legacy ? ' <span class="pill p-amber" title="从 CloudKit 导入的存量频道，灰度/发布时原地更新原记录">存量 · CloudKit 导入</span>' : '') + '</div></td>' +
     '<td>' + stateBadge(t) +
     (issue ? '<div class="vis-note" style="color:var(--ink2)">' + esc(issue.message) + '</div>' : '') +
+    (warning ? '<div class="vis-note" style="color:var(--amber)">' + esc(warning.message) + '</div>' : '') +
     (hasUnsynced(t) && channelState(t) !== 'unpublished' ? '<div class="vis-note"><span class="pill p-amber">有未同步修改</span></div>' : '') +
     '<div class="vis-note mono">' + esc(updatedLine(t)) + '</div></td>' +
     '<td><button class="btn sm pri" onclick="' + act.act + '"' + (act.disabled || '') + '>' + act.label + '</button>' +
     '<div class="vis-note">' +
-    (issue ? '<button class="btn sm" onclick="showChannelDiagnosis(\'' + esc(t.slug) + '\')">查看原因</button> ' : '') +
+    (issue || warning ? '<button class="btn sm" onclick="showChannelDiagnosis(\'' + esc(t.slug) + '\')">查看原因</button> ' : '') +
     '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
     '<button class="btn sm" onclick="openTest(\'' + esc(t.slug) + '\')" title="用与 App 相同的大模型在线试聊（只读）">在线测试</button> ' +
     '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
@@ -413,23 +413,24 @@ function announcementResultText(result) {
   if (status === 'pending') return '。上新通知待重试';
   return '';
 }
-async function runRelease(slug, mode, saveStep, label) {
+async function runRelease(slug, mode, saveStep, label, packHidden) {
   if (S.busy) { toast('正在处理中，请稍候'); return false; }
   if (!isPublisher()) { toast('仅发布者可灰度/发布'); return false; }
   S.busy = true;
+  if (S.stage === 'edit') syncReleaseButtons();
   const title = label || (mode === 'beta' ? '开始灰度' : '更新已发布版');
   showProgress(title, saveStep ? '保存到 GitHub…' : '写入 Development…');
   try {
     if (saveStep && (await saveStep()) === false) { hideProgress(); return false; }
     setProgressStage('写入 Development：服务端校验、写 CloudKit 并回读核对…');
     await api('/api/apply', { body: { slug } });
-    setProgressStage('写入 Production' + (mode === 'beta' ? '（灰度隐藏，仅测试模式可见）…' : '（所有用户可见）…'));
-    const c = await api('/api/confirm', { body: { slug, checked: true, mode } });
-    const d = await api('/api/publish', { body: { slug, token: c.token, mode } });
+    setProgressStage('写入 Production' + (mode === 'public' ? '（按语言和地区公开）…' : '（灰度隐藏，仅测试模式可见）…'));
+    const c = await api('/api/confirm', { body: { slug, checked: true, mode, packHidden, confirmHide: mode === 'hide' } });
+    const d = await api('/api/publish', { body: { slug, token: c.token, mode, packHidden } });
     setProgressStage('刷新列表…');
     await loadTemplates();
     hideProgress();
-    notice('success', (mode === 'beta' ? '灰度已更新（仅测试模式可见）' : '已发布（所有用户可见）') + '：' + d.recordCount + ' 条记录' +
+    notice('success', (mode === 'hide' ? '已下架至灰度（仅测试模式可见）' : mode === 'beta' ? '灰度已更新（仅测试模式可见）' : '已发布（按语言和地区可见）') + '：' + d.recordCount + ' 条记录' +
       (d.consistent ? '' : '，回读存在差异，请查看一致性看板') + announcementResultText(d) + (d.warning ? '。⚠ ' + d.warning : ''));
     return true;
   } catch (e) {
@@ -437,7 +438,7 @@ async function runRelease(slug, mode, saveStep, label) {
     notice('error', title + '失败：' + e.message + '。已完成的步骤已生效，修复后可重试（幂等覆盖）。');
     await loadTemplates().catch(() => {});
     return false;
-  } finally { S.busy = false; hideProgress(); }
+  } finally { S.busy = false; hideProgress(); if (S.stage === 'edit') syncReleaseButtons(); }
 }
 /// 工作台「开始灰度」：模板已在 GitHub，先置为可发布状态再走合并动作。
 async function startGray(slug) {
@@ -453,7 +454,9 @@ async function updateChannel(slug, mode) {
   const t = S.templates.find(x => x.slug === slug);
   const want = mode === 'beta' ? 'beta' : 'published';
   if (!t || channelState(t) !== want) { toast('状态已变化，请刷新列表'); loadTemplates(); return; }
-  await runRelease(slug, mode, null, mode === 'beta' ? '更新灰度版' : '更新已发布版');
+  const env = visEnv(t, 'prod');
+  const packHidden = mode === 'public' ? 0 : env && env.packSeen && !env.packConflict && env.packHidden === false ? 0 : 1;
+  await runRelease(slug, mode, null, mode === 'beta' ? '更新灰度版' : '更新已发布版', packHidden);
 }
 /// 灰度中且已同步 → 正式发布：只弹简短确认，不再看 diff / 勾已测试。
 function openFormalPublish(slug) {
@@ -504,7 +507,7 @@ async function loadSample() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const sample = await r.json();
     S.cur = { slug: null, sha: null, meta: { status: 'draft' } };
-    renderEditor(sample);
+    resetReleaseChoice(); renderEditor(sample);
     $('#edStatus').textContent = '样例 · 未发布';
     $('#edSub').textContent = '琪琪的世界 · 参考剧本 · 请先改 id 与图片 URL';
     markClean(); go(2, { force: true });
@@ -861,7 +864,7 @@ function renderEditor(t) {
 }
 function newTemplate() {
   S.cur = { slug: null, sha: null, meta: { status: 'draft' } };
-  renderEditor({ id: '', tags: [], characters: [] });
+  resetReleaseChoice(); renderEditor({ id: '', tags: [], characters: [] });
   syncStatusHint();
   $('#edStatus').textContent = '未发布'; $('#edSub').textContent = '填写内容后点「开始灰度」；id 即文件名'; markClean(); go(2, { force: true });
 }
@@ -870,7 +873,7 @@ async function openTemplate(slug) {
     const d = await api('/api/templates?slug=' + encodeURIComponent(slug));
     S.cur = { slug, sha: d.sha, meta: d.meta };
     S.status = null;
-    renderEditor(d.template);
+    resetReleaseChoice(); renderEditor(d.template);
     const t = curTemplate();
     $('#edStatus').textContent = (t ? STATE_LABEL[channelState(t)] : '未发布') + ' · v' + (d.meta.version || 0);
     $('#edSub').textContent = d.template.title + ' · ' + slug + '.json';
@@ -880,17 +883,58 @@ async function openTemplate(slug) {
     return true;
   } catch (e) { toast('打开剧本失败：' + e.message); return false; }
 }
-/// 编辑页主动作随当前三状态变化；已发布不降回灰度。
+/// 编辑页展示真实 Production 值与下一次提交的目标值；选择不直接写 CloudKit。
+function resetReleaseChoice() {
+  const t = curTemplate(), env = t && visEnv(t, 'prod');
+  const published = t && channelState(t) === 'published';
+  S.releaseChoice = { story: published ? 0 : 1,
+    pack: published ? 0 : env && env.packSeen && !env.packConflict && env.packHidden === false ? 0 : 1 };
+}
+function releaseChoice() {
+  if (!S.releaseChoice) resetReleaseChoice();
+  return S.releaseChoice;
+}
+function chooseReleaseVisibility() {
+  const story = Number($('#f_storyReleaseHidden').value);
+  const pack = story === 0 ? 0 : Number($('#f_packReleaseHidden').value);
+  S.releaseChoice = { story, pack };
+  syncStatusHint(); renderWsBar(); renderGuides();
+}
+function syncVisibilityControls() {
+  const main = $('#f_storyReleaseHidden'), pack = $('#f_packReleaseHidden'), note = $('#releaseCurrent');
+  if (!main || !pack || !note) return;
+  const t = curTemplate(), env = t && visEnv(t, 'prod'), st = t ? channelState(t) : 'unpublished';
+  const choice = releaseChoice();
+  const disabled = !isPublisher() || st === 'error' || !!S.busy;
+  if (st === 'unpublished' && choice.story === 0) { choice.story = 1; choice.pack = 1; }
+  if (choice.story === 0) choice.pack = 0;
+  main.value = String(choice.story);
+  main.disabled = disabled || st === 'unpublished';
+  pack.value = String(choice.pack);
+  const lacksLegacyPack = t && t.legacy && env && !env.packSeen;
+  pack.disabled = disabled || choice.story === 0 || !!lacksLegacyPack;
+  const gate = (seen, hidden, conflict) => conflict ? '冲突' : seen ? hidden ? '1 隐藏' : '0 公开' : '无记录';
+  note.textContent = (env && !env.unknown ? '当前 Production：主记录 ' + gate(env.storySeen, env.storyHidden, env.storyConflict) +
+    '；语言包 ' + gate(env.packSeen, env.packHidden, env.packConflict) :
+    st === 'unpublished' ? '当前未发布；需先进入灰度。' : '当前 Production 状态尚未读取') +
+    (lacksLegacyPack ? '。此存量频道无语言包，不新增。' : '') +
+    (t && channelWarning(t) ? '。' + channelWarning(t).message : '');
+}
 function editorAction() {
   const t = curTemplate();
   const st = t ? channelState(t) : 'unpublished';
-  const disabled = !isPublisher() || st === 'error';
-  if (st === 'beta') return { label: '更新灰度版', mode: 'beta', disabled, hint: '灰度中：点「更新灰度版」一次保存并同步到 Production（仍仅测试模式可见）。正式发布请回工作台。' };
-  if (st === 'published') return { label: '更新已发布版', mode: 'public', disabled, hint: '已发布：点「更新已发布版」一次保存并同步到 Production，保持所有用户可见，不会降回灰度。' };
+  const choice = releaseChoice();
+  const disabled = !isPublisher() || st === 'error' || !!S.busy;
   if (st === 'error') return { label: '暂不可发布', mode: 'beta', disabled: true, hint: issueText(channelIssue(t)) };
-  return { label: '开始灰度', mode: 'beta', disabled, hint: '未发布：点「开始灰度」一次完成保存到 GitHub → 写入 Development → 写入 Production（隐藏）。' };
+  if (st === 'unpublished') return { label: '开始灰度', mode: 'beta', packHidden: choice.pack, disabled, hint: '未发布：先开始灰度，主记录保持隐藏。' };
+  if (choice.story === 0) return { label: st === 'beta' ? '正式发布' : '更新已发布版', mode: 'public', packHidden: 0,
+    requireConfirm: st === 'beta', disabled, hint: '正式发布会将主记录及语言包设为 0，按频道语言和地区对普通用户公开。' };
+  if (st === 'published') return { label: '下架至灰度', mode: 'hide', packHidden: choice.pack, requireConfirm: true, disabled,
+    hint: '下架后普通用户不再看到此频道，仅测试模式可见。提交前会再次确认。' };
+  return { label: '更新灰度版', mode: 'beta', packHidden: choice.pack, disabled, hint: '灰度中：主记录为 1，普通用户不可见；语言包可设为 0 或 1。' };
 }
 function syncReleaseButtons() {
+  syncVisibilityControls();
   const act = editorAction();
   $$('.releaseBtn').forEach(b => {
     b.textContent = act.label;
@@ -927,19 +971,24 @@ async function doRelease() {
     const el = $('#checkList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
+  if (act.requireConfirm && !window.confirm(act.mode === 'hide'
+    ? '确认将此已发布频道下架至灰度？普通用户将无法看到它。'
+    : '确认正式发布此频道？普通用户将按频道语言和地区看到它；如已启用通知，可能发送上新提醒。')) return;
   const snapshotAtStart = JSON.stringify(collectTemplate());
-  const ok = await runRelease(collectTemplate().id.trim(), act.mode, saveTemplateInternal, act.label);
+  const ok = await runRelease(collectTemplate().id.trim(), act.mode, saveTemplateInternal, act.label, act.packHidden);
   if (ok) {
     const t = curTemplate();
-    if (t) { S.cur.meta = { ...(S.cur.meta || {}), status: act.mode === 'beta' ? 'beta' : 'published' }; $('#edStatus').textContent = STATE_LABEL[channelState(t)]; }
-    if (JSON.stringify(collectTemplate()) === snapshotAtStart) markClean(); else S.savedSnapshot = snapshotAtStart;
+    if (t) { S.cur.meta = { ...(S.cur.meta || {}), status: act.mode === 'public' ? 'published' : 'beta' }; $('#edStatus').textContent = STATE_LABEL[channelState(t)]; }
+    resetReleaseChoice();
+    if (JSON.stringify(collectTemplate()) === snapshotAtStart) markClean(); else { S.savedSnapshot = snapshotAtStart; S.savedReleaseChoice = JSON.stringify(S.releaseChoice); }
     syncStatusHint(); renderGuides();
   }
 }
 function localChecks(t) {
   const bad = {};
   const ok = (c, cond) => { if (!cond) bad[c] = 1; };
-  const url = s => typeof s === 'string' && /^https?:\/\/\S+/.test(s.trim());
+  const existing = curTemplate();
+  const url = s => typeof s === 'string' && (existing && existing.legacy ? s.trim().length > 0 : /^https?:\/\/\S+/.test(s.trim()));
   const ne = s => typeof s === 'string' && s.trim().length > 0;
   ok('R1', /^[a-z0-9_]+$/.test(t.id || '') && ne(t.title) && ne(t.intro));
   ok('R2', (t.characters || []).filter(c => c.isUser && !c.isDeleted).length === 1 && (t.characters || []).filter(c => c.isUser).length === 1 && (t.characters || []).length > 0);
@@ -1006,7 +1055,7 @@ async function loadDashboard() {
     const [st, au] = await Promise.all([slug ? api('/api/status?slug=' + encodeURIComponent(slug)) : Promise.resolve(null), api('/api/audit').catch(() => ({ logs: [] }))]);
     if ((($('#dashSlug') && $('#dashSlug').value) || S.cur.slug) !== slug) return;
     if (diagnosis) {
-      const issue = st && st.releaseIssue;
+      const issue = st && (st.releaseIssue || st.releaseWarning);
       const gates = st && st.prodEnv && st.prodEnv.gateRecords || [];
       diagnosis.style.display = st ? '' : 'none';
       diagnosis.innerHTML = st ? '<b>Production：' + esc(STATE_LABEL[st.releaseState] || '未知') + '</b>' +
@@ -1130,7 +1179,7 @@ $('#fileInput').addEventListener('change', e => {
       openTemplate(importedId, 'edit').then(ok => { if (ok) importIntoEditor(data); });
       return;
     }
-    S.cur = { slug: null, sha: null, meta: { status: 'draft' } }; renderEditor(data); markClean(); go(2, { force: true }); toast('已导入，请检查后保存');
+    S.cur = { slug: null, sha: null, meta: { status: 'draft' } }; resetReleaseChoice(); renderEditor(data); markClean(); go(2, { force: true }); toast('已导入，请检查后保存');
   };
   r.readAsText(f); e.target.value = '';
 });
