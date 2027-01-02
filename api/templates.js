@@ -25,7 +25,7 @@ module.exports = wrap(async (req, res) => {
     const slugs = list.map(t => t.slug);
     const legacyMap = {};
     list.forEach(t => (t.recordNames || []).forEach(n => { legacyMap[n] = t.slug; }));
-    return json(res, 200, await studio.visibilityMap(slugs, legacyMap));
+    return json(res, 200, await studio.visibilityMap(slugs, legacyMap, list.filter(t => t.legacy).map(t => t.slug)));
   }
   const slug = query.slug;
   if (slug) {

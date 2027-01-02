@@ -32,7 +32,7 @@
     <section class="screen on" id="s1">
       <div class="ph"><div><h1>工作台</h1><p>未发布 → 开始灰度（仅测试模式可见）→ 正式发布（所有用户可见）</p></div>
         <div class="sp"></div>
-        <button class="btn" onclick="importJSON()">导入 JSON</button>
+        <button class="btn" onclick="refreshChannelStates()">刷新状态</button><button class="btn" onclick="importJSON()">导入 JSON</button>
         <button class="btn pri" onclick="newTemplate()">+ 新建模板</button></div>
       <div class="kpis" id="kpis"></div>
       <div class="callout warn" id="visNotice" style="display:none"></div>
@@ -124,6 +124,7 @@
     <section class="screen" id="s5">
       <div class="ph"><div><h1>一致性看板 & 操作日志</h1><p>差异通过「更新灰度版 / 更新已发布版」修复，不提供字段编辑</p></div><div class="sp"></div>
         <select id="dashSlug" style="width:220px" onchange="loadDashboard()"></select><button class="btn" onclick="loadDashboard()">刷新</button><button class="btn" onclick="go(1)">返回工作台</button></div>
+      <div class="card" style="display:none;margin-bottom:18px;padding:20px" id="dashDiagnosis" aria-live="polite"></div>
       <div class="kpis" style="grid-template-columns:repeat(4,1fr)" id="dashKpis"></div>
       <div class="card" style="margin-bottom:18px;padding:20px"><div class="sechd"><h3>Drift / 待发布差异</h3><div class="sp"></div><span class="pill p-amber">修复方式：更新灰度版 / 更新已发布版</span></div>
         <table id="driftTable"></table></div>
@@ -154,7 +155,7 @@
 <div class="notices" id="notices"></div>
 <div class="toast" id="toast"></div>
 
-<script src="/app.js?v=20261231a"></script>
+<script src="/app.js?v=20270102-status"></script>
 <script src="/editor-ai.js"></script>
 </body>
 </html>

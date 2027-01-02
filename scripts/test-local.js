@@ -208,6 +208,29 @@ console.log('OK  三状态判定（未发布 / 灰度中 / 已发布 / 异常 / 
 const partial = summarizeRecords([aStory(0), aPack(0)], 'alice_wonderland', true);
 assert.equal(partial.unknown, true); assert.equal(partial.visible, false, '查询失败不得误判可显示');
 console.log('OK  双记录可见性判定 / 缺记录 / partial 降级');
+const { releaseIssue, summarizeTemplate } = require('../lib/visibility');
+assert.equal(releaseIssue(hidden), null);
+assert.equal(releaseIssue(visible), null);
+assert.equal(releaseIssue(summarizeRecords([], 'alice_wonderland')), null);
+const missingPack = summarizeRecords([aStory(0)], 'alice_wonderland');
+assert.equal(releaseIssue(missingPack).code, 'missing_locale_pack');
+assert.equal(releaseIssue(missingPack, true), null, '合法存量频道不能误报');
+assert.equal(releaseIssue(summarizeRecords([aPack(1)], 'alice_wonderland')).code, 'missing_story');
+const mixed = summarizeRecords([aStory(0), aPack(1)], 'alice_wonderland');
+assert.equal(releaseIssue(mixed).code, 'mixed_gates');
+assert(releaseIssue(mixed).message.includes('主记录公开，语言包隐藏'));
+assert.deepStrictEqual(mixed.gateRecords.map(r => r.isDeleted), ['0','1']);
+const conflict = summarizeRecords([aStory(0), aPack(1), aPack(0)], 'alice_wonderland');
+assert.equal(releaseIssue(conflict).code, 'gate_conflict');
+assert.equal(releaseIssue(partial).code, 'read_failed');
+partial.queryFailure = {recordType:'CD_Playbook', code:'NOT_AUTHENTICATED'};
+assert(releaseIssue(partial).message.includes('CD_Playbook / NOT_AUTHENTICATED'));
+const uuid = rec('CD_Story', 'uuid-01', {CD_isDeleted:fv(0)});
+const legacySummary = summarizeTemplate([uuid], 'legacy_alice', true);
+assert.equal(releaseState(legacySummary, true), 'published', '存量 UUID 回读不能错误归成未发布');
+assert.equal(legacySummary.gateRecords[0].recordName, 'uuid-01');
+console.log('OK  异常原因 / 双门实际字段 / 存量 UUID 精确归组');
+
 
 // ---- 模板 vs Development 漂移（防保存未写入就发布旧版）----
 const { templateDrift } = require('../lib/studio');
@@ -235,3 +258,29 @@ console.log('OK  模板漂移比对：一致不报 / 改名未写入拦截 / 缺
 
 
 console.log('\n全部本地自测通过');
+
+// Offline integration: bulk read failure must remain non-publishable and report the specific type.
+(async () => {
+  const { visibilityMap } = require('../lib/studio');
+  const orig = cloudkit.queryAll;
+  try {
+    cloudkit.queryAll = async (type, env) => {
+      if (type === 'CD_Story') return [aStory(0), uuid];
+      if (type === 'CD_StoryLocalePack') return [aPack(1)];
+      return [];
+    };
+    const list = await visibilityMap(['alice_wonderland','legacy_alice'], {'uuid-01':'legacy_alice'}, ['legacy_alice']);
+    assert.equal(list.items.alice_wonderland.prod.releaseIssue.code, 'mixed_gates');
+    assert.equal(list.items.legacy_alice.prod.releaseIssue, null);
+    cloudkit.queryAll = async (type, env) => {
+      if (env === 'production' && type === 'CD_Playbook') throw Object.assign(Error('mock read error'), {serverErrorCode:'NOT_AUTHENTICATED'});
+      return type === 'CD_Story' ? [aStory(0)] : [];
+    };
+    const failed = await visibilityMap(['alice_wonderland'], {});
+    assert.equal(failed.partial, true);
+    assert.equal(failed.items.alice_wonderland.prod.releaseIssue.code, 'read_failed');
+    assert.deepStrictEqual(failed.failures.prod, {recordType:'CD_Playbook',code:'NOT_AUTHENTICATED'});
+    assert.equal(releaseState(failed.items.alice_wonderland.prod), 'error');
+    console.log('OK  批量可见性 API：双门冲突、合法存量、Production 读取失败（具体类型 / 错误码）');
+  } finally { cloudkit.queryAll = orig; }
+})().catch(e => { console.error(e); process.exitCode = 1; });

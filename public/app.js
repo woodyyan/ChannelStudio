@@ -18,7 +18,7 @@ async function api(path, opts = {}) {
   let d = {};
   try { d = await r.json(); } catch (e) { d = { error: '非 JSON 响应' }; }
   if (r.status === 401) { showLogin(); throw new Error('请先登录'); }
-  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  if (!r.ok) throw Object.assign(new Error(d.error || ('HTTP ' + r.status)), { httpStatus: r.status });
   return d;
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.remove('on'), 3200); }
@@ -140,7 +140,7 @@ function renderGuides() {
   const act = editorAction();
   g2.innerHTML = bad
     ? '<span>校验还有 ' + bad + ' 项未通过，修正后可' + act.label + '。</span><button class="btn" disabled>' + act.label + '</button>'
-    : '<span>' + esc(act.hint) + '</span><button class="btn pri" onclick="doRelease()" ' + (act.disabled ? 'disabled title="仅发布者可灰度/发布"' : '') + '>' + act.label + '</button>';
+    : '<span>' + esc(act.hint) + '</span><button class="btn pri" onclick="doRelease()" ' + (act.disabled ? 'disabled title="' + esc(act.label === '暂不可发布' ? act.hint : '仅发布者可灰度/发布') + '"' : '') + '>' + act.label + '</button>';
   syncReleaseButtons();
 }
 async function applyHash() {
@@ -205,11 +205,33 @@ function channelState(t) {
   return 'error';
 }
 const STATE_LABEL = { unpublished: '未发布', beta: '灰度中', published: '已发布', error: '状态异常' };
+function channelIssue(t) {
+  if (channelState(t) !== 'error') return null;
+  const env = visEnv(t, 'prod');
+  if (env && env.releaseIssue) return env.releaseIssue;
+  if (!env || env.unknown) return { code: 'read_failed', message: 'Production 状态尚未成功读取',
+    advice: '重新读取云端状态；未取得完整数据前不会开放发布。' };
+  return { code: 'unknown', message: 'Production 记录不完整或可见性冲突',
+    advice: '查看详情，重新读取该频道的 Production 状态。' };
+}
+function issueText(issue) { return issue ? issue.message + '。' + issue.advice : ''; }
+function showChannelDiagnosis(slug) {
+  const open = () => {
+    const sel = $('#dashSlug');
+    if (sel) sel.value = slug;
+    go(5, { force: true });
+  };
+  if (S.stage) guardDirty(open); else open();
+}
+async function refreshChannelStates() {
+  try { await loadTemplates(); toast(S.visibilityPartial ? '已重试，仍有云端状态读取失败' : '已重新读取频道状态'); }
+  catch (e) { notice('error', '重新读取频道状态失败：' + e.message); }
+}
 function stateBadge(t) {
   const st = channelState(t);
   const cls = st === 'published' ? 'p-green' : st === 'beta' ? 'p-purple' : st === 'error' ? 'p-red' : 'p-gray';
   const env = visEnv(t, 'prod');
-  const label = st === 'error' && env && env.unknown ? '读取失败' : STATE_LABEL[st];
+  const label = st === 'error' && (!env || env.unknown) ? '读取失败' : STATE_LABEL[st];
   return '<span class="pill ' + cls + '">' + label + '</span>';
 }
 /// 有未同步修改：模板保存晚于上次写入，或写入晚于上次发布。
@@ -234,7 +256,7 @@ function primaryAction(t) {
   const st = channelState(t);
   const s = esc(t.slug);
   const dis = isPublisher() ? '' : ' disabled title="仅发布者可灰度/发布"';
-  if (st === 'error') return { label: '状态异常', act: '', disabled: ' disabled' };
+  if (st === 'error') return { label: '暂不可发布', act: '', disabled: ' disabled title="' + esc(issueText(channelIssue(t))) + '"' };
   if (st === 'unpublished') return { label: '开始灰度', act: "startGray('" + s + "')", disabled: dis };
   if (st === 'beta') return hasUnsynced(t)
     ? { label: '更新灰度版', act: "updateChannel('" + s + "','beta')", disabled: dis }
@@ -244,7 +266,7 @@ function primaryAction(t) {
 async function loadTemplates() {
   const [d, vis] = await Promise.all([
     api('/api/templates'),
-    api('/api/templates?view=visibility').catch(e => { console.warn('[visibility] ' + e.message); return { items: {}, partial: true }; }),
+    api('/api/templates?view=visibility').catch(e => { console.warn('[visibility] ' + e.message); return { items: {}, partial: true, loadError: e.httpStatus ? 'HTTP ' + e.httpStatus : '网络或响应异常' }; }),
   ]);
   S.templates = d.templates || [];
   S.visibility = vis.items || {};
@@ -253,7 +275,11 @@ async function loadTemplates() {
   const notice = $('#visNotice');
   if (notice) {
     notice.style.display = S.visibilityPartial ? '' : 'none';
-    notice.textContent = '云端状态暂时无法读取，相关频道显示「读取失败」且主按钮禁用；编辑、导出仍可用。';
+    const failures = Object.entries(vis.failures || {}).map(([env, f]) => (env === 'prod' ? 'Production' : 'Development') + '：' + f.recordType + ' / ' + f.code);
+    notice.textContent = (vis.loadError ? '云端状态接口读取失败（' + vis.loadError + '）' : '部分云端状态读取失败') +
+      (failures.length ? '（' + failures.join('；') + '）' : '') + '。相关频道暂不可发布，编辑、导出仍可用。';
+    const retry = document.createElement('button'); retry.className = 'btn sm'; retry.textContent = '重新读取';
+    retry.onclick = refreshChannelStates; notice.appendChild(retry);
   }
   const countState = st => S.templates.filter(t => channelState(t) === st).length;
   $('#kpis').innerHTML = [
@@ -314,16 +340,19 @@ function tplUpdatedAt(t) {
 function openTest(slug) { window.open('/test?slug=' + encodeURIComponent(slug), '_blank'); }
 function tplRow(t) {
   const act = primaryAction(t);
+  const issue = channelIssue(t);
   return '<tr><td><b class="rowlink" title="进入编辑" onclick="openWorkspace(\'' + esc(t.slug) + '\')">' + esc(t.title) + '</b><br><span class="mono">' + esc(t.slug) + '</span>' +
     '<div class="vis-note"><span class="pill p-blue">' + esc(t.locale || 'zh-Hans') + '</span>' +
     (t.regions ? ' <span class="mono">' + esc(t.regions) + '</span>' : '') +
     (t.playbooks ? ' <span class="pill p-gray">Playbook</span>' : '') +
     (t.legacy ? ' <span class="pill p-amber" title="从 CloudKit 导入的存量频道，灰度/发布时原地更新原记录">存量 · CloudKit 导入</span>' : '') + '</div></td>' +
     '<td>' + stateBadge(t) +
+    (issue ? '<div class="vis-note" style="color:var(--ink2)">' + esc(issue.message) + '</div>' : '') +
     (hasUnsynced(t) && channelState(t) !== 'unpublished' ? '<div class="vis-note"><span class="pill p-amber">有未同步修改</span></div>' : '') +
     '<div class="vis-note mono">' + esc(updatedLine(t)) + '</div></td>' +
     '<td><button class="btn sm pri" onclick="' + act.act + '"' + (act.disabled || '') + '>' + act.label + '</button>' +
     '<div class="vis-note">' +
+    (issue ? '<button class="btn sm" onclick="showChannelDiagnosis(\'' + esc(t.slug) + '\')">查看原因</button> ' : '') +
     '<button class="btn sm" onclick="openTemplate(\'' + esc(t.slug) + '\')">编辑</button> ' +
     '<button class="btn sm" onclick="openTest(\'' + esc(t.slug) + '\')" title="用与 App 相同的大模型在线试聊（只读）">在线测试</button> ' +
     '<button class="btn sm" onclick="exportTemplate(\'' + esc(t.slug) + '\')">导出</button></div></td></tr>';
@@ -858,7 +887,7 @@ function editorAction() {
   const disabled = !isPublisher() || st === 'error';
   if (st === 'beta') return { label: '更新灰度版', mode: 'beta', disabled, hint: '灰度中：点「更新灰度版」一次保存并同步到 Production（仍仅测试模式可见）。正式发布请回工作台。' };
   if (st === 'published') return { label: '更新已发布版', mode: 'public', disabled, hint: '已发布：点「更新已发布版」一次保存并同步到 Production，保持所有用户可见，不会降回灰度。' };
-  if (st === 'error') return { label: '状态异常', mode: 'beta', disabled: true, hint: 'Production 状态异常或读取失败，主按钮已禁用，请先在一致性看板排查。' };
+  if (st === 'error') return { label: '暂不可发布', mode: 'beta', disabled: true, hint: issueText(channelIssue(t)) };
   return { label: '开始灰度', mode: 'beta', disabled, hint: '未发布：点「开始灰度」一次完成保存到 GitHub → 写入 Development → 写入 Production（隐藏）。' };
 }
 function syncReleaseButtons() {
@@ -866,7 +895,7 @@ function syncReleaseButtons() {
   $$('.releaseBtn').forEach(b => {
     b.textContent = act.label;
     b.disabled = act.disabled;
-    b.title = act.disabled && act.label !== '状态异常' ? '仅发布者可灰度/发布' : '';
+    b.title = act.label === '暂不可发布' ? act.hint : act.disabled ? '仅发布者可灰度/发布' : '';
   });
 }
 function syncStatusHint() {
@@ -890,7 +919,7 @@ async function saveTemplateInternal() {
 /// 编辑页主动作：校验 → 保存 GitHub → 写入 Development → 写入 Production。
 async function doRelease() {
   const act = editorAction();
-  if (act.disabled) { toast(act.label === '状态异常' ? '状态异常，不能灰度/发布' : '仅发布者可灰度/发布'); return; }
+  if (act.disabled) { notice('error', act.label === '暂不可发布' ? act.hint : '仅发布者可灰度/发布'); return; }
   const bad = localChecks(collectTemplate()).filter(c => !c.ok);
   if (bad.length) {
     renderChecks(null);
@@ -965,33 +994,51 @@ async function fixFromDashboard(slug) {
   if (st === 'unpublished') await startGray(slug);
   else if (st === 'beta') await updateChannel(slug, 'beta');
   else if (st === 'published') await updateChannel(slug, 'public');
-  else { toast('状态异常，不能自动修复'); return; }
+  else { notice('error', issueText(channelIssue(t))); return; }
   loadDashboard();
 }
 /* ---------- dashboard ---------- */
 async function loadDashboard() {
   const slug = ($('#dashSlug') && $('#dashSlug').value) || S.cur.slug;
+  const diagnosis = $('#dashDiagnosis');
+  if (diagnosis) { diagnosis.style.display = ''; diagnosis.textContent = '正在读取所选频道的云端状态…'; }
   try {
-    const [st, au] = await Promise.all([slug ? api('/api/status?slug=' + encodeURIComponent(slug)) : Promise.resolve(null), api('/api/audit')]);
+    const [st, au] = await Promise.all([slug ? api('/api/status?slug=' + encodeURIComponent(slug)) : Promise.resolve(null), api('/api/audit').catch(() => ({ logs: [] }))]);
+    if ((($('#dashSlug') && $('#dashSlug').value) || S.cur.slug) !== slug) return;
+    if (diagnosis) {
+      const issue = st && st.releaseIssue;
+      const gates = st && st.prodEnv && st.prodEnv.gateRecords || [];
+      diagnosis.style.display = st ? '' : 'none';
+      diagnosis.innerHTML = st ? '<b>Production：' + esc(STATE_LABEL[st.releaseState] || '未知') + '</b>' +
+        (issue ? '<p>' + esc(issueText(issue)) + '</p>' : '') +
+        (gates.length ? '<table><tr><th>类型</th><th>Record Name</th><th>CD_isDeleted</th></tr>' +
+          gates.map(g => '<tr><td>' + esc(g.recordType) + '</td><td class="mono">' + esc(g.recordName) +
+            '</td><td>' + esc(g.isDeleted === null ? '字段缺失' : g.isDeleted) + '</td></tr>').join('') + '</table>' : '<p>没有读到主记录或语言包。</p>') : '';
+    }
     const diff = st ? st.diff.filter(x => !x.expected) : [], drift = st ? st.drift : [];
     $('#dashKpis').innerHTML = [[st ? st.prodCount : 0, 'Production 记录'], [diff.length, '待发布差异'], [drift.length, '异常漂移'], [(au.logs || []).length, '近期操作']]
       .map(([v, k]) => '<div class="card kpi"><div class="v">' + v + '</div><div class="k">' + k + '</div></div>').join('');
     const t = S.templates.find(x => x.slug === slug);
     const fixLabel = t && channelState(t) === 'published' ? '更新已发布版' : t && channelState(t) === 'beta' ? '更新灰度版' : '开始灰度';
-    const canFix = isPublisher() && t && channelState(t) !== 'error';
+    const canFix = isPublisher() && t && st && st.releaseState !== 'error' && channelState(t) !== 'error';
     const tplRows = st && st.templateDrift ? [{ recordName: slug, kind: '模板未同步', field: (st.templateDiff || []).length + ' 条记录', fix: fixLabel }] : [];
     const rows = tplRows.concat(diff.map(x => ({ ...x, fix: fixLabel })))
       .concat(drift.map(x => ({ ...x, fix: '需人工处理', manual: true })));
     $('#driftTable').innerHTML = '<tr><th>recordName</th><th>类型</th><th>字段</th><th>处理</th></tr>' +
       (rows.length ? rows.map(x => '<tr><td class="mono">' + esc(x.recordName) + '</td><td>' + esc(x.kind) + '</td><td>' + esc(x.field || '整条记录') + '</td>' +
         '<td>' + (x.manual ? '<span class="pill p-amber">需人工处理</span>' : '<button class="btn sm pri" onclick="fixFromDashboard(\'' + esc(slug) + '\')"' + (canFix ? '' : ' disabled') + '>' + esc(x.fix) + '</button>') + '</td></tr>').join('')
-        : '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:24px">两端一致，无差异</td></tr>');
+        : '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:24px">' + (st && st.releaseState === 'error' ? '无其他差异；仍需处理上方 Production 状态异常' : '两端一致，无差异') + '</td></tr>');
     $('#logTable').innerHTML = '<tr><th>时间</th><th>操作者</th><th>动作</th><th>模板</th><th>环境</th><th>记录数</th><th>快照</th></tr>' +
       ((au.logs || []).length ? au.logs.map(l => '<tr><td>' + esc(String(l.at).slice(0, 16).replace('T', ' ')) + '</td><td>' + esc(l.who) + '</td><td>' + esc(l.action) + '</td>' +
         '<td class="mono">' + esc(l.slug || '-') + '</td><td><span class="pill ' + (l.env === 'production' ? 'p-gray' : 'p-blue') + '">' + esc(l.env || '-') + '</span></td>' +
         '<td>' + (l.recordCount || 0) + '</td><td class="mono">' + esc(l.snapshotId || '-') + '</td></tr>').join('')
         : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">暂无操作日志</td></tr>');
-  } catch (e) { toast('加载看板失败：' + e.message); }
+  } catch (e) {
+    if ((($('#dashSlug') && $('#dashSlug').value) || S.cur.slug) !== slug) return;
+    if (diagnosis) { diagnosis.style.display = ''; diagnosis.textContent = '所选频道的云端状态读取失败：' + e.message + '。请点击刷新重试；未取得完整数据前不可发布。'; }
+    $('#dashKpis').innerHTML = ''; $('#driftTable').innerHTML = ''; $('#logTable').innerHTML = '';
+    notice('error', '加载看板失败：' + e.message);
+  }
 }
 
 /* ---------- import / export + global events ---------- */
